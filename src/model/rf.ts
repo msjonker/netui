@@ -1,5 +1,5 @@
 import type { IwinfoScanEntry, IwinfoSurveyEntry } from '../api/types';
-import { isDfs } from './radio';
+import { apAllowed, blockStart, isDfs } from './radio';
 import type { Band } from './wifi';
 
 // WiFi environment: neighboring networks from
@@ -136,12 +136,7 @@ export interface Recommendation {
   reason: string;
 }
 
-/** First channel of the `width` MHz block a 5 GHz channel belongs to (36-48, 52-64, ..., 149-161 for 80). */
-export function blockStart(channel: number, width: number): number {
-  const span = 4 * Math.max(1, width / 20);
-  const base = channel >= 149 ? 149 : 36;
-  return base + Math.floor((channel - base) / span) * span;
-}
+export { blockStart };
 
 /**
  * A clearly quieter channel than the current one, if any. Candidates are
@@ -183,7 +178,7 @@ export function recommendChannel(
       k !== cur &&
       (band === '2g'
         ? [1, 6, 11].includes(k)
-        : blocks.get(k)!.length === w / 20 && !blocks.get(k)!.some((o) => o.mhz > 5835)),
+        : blocks.get(k)!.length === w / 20 && blocks.get(k)!.every((o) => apAllowed(o.mhz))),
   );
   const dfs = (k: number) => blocks.get(k)!.some((o) => isDfs(o.mhz));
   const quietest = (ks: number[]) => ks.sort((a, b) => score(a) - score(b)).find(better);

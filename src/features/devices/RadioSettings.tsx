@@ -27,7 +27,8 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
   const locked = radio.role === 'mesh' || radio.role === 'both';
 
   const levelNow = caps.data ? txLevelOf(draft.txpower, caps.data.power) : 'auto';
-  const channels = channelOptions(caps.data?.freqs, radio.band, draft.channel);
+  const channels = channelOptions(caps.data?.freqs, radio.band, draft.channel, draft.htmode || radio.htmode);
+  const selected = channels.find((c) => c.value === draft.channel);
   const widths = widthChoices(radio.band, caps.data?.info.htmodes, draft.htmode);
   // Only channel, width and power are per device; enable and country follow the gateway.
   const ops = useMemo(() => radioOps({ ...radioDraft(radio), channel: draft.channel, htmode: draft.htmode, txpower: draft.txpower }, radio, wireless), [draft, radio, wireless]);
@@ -60,7 +61,7 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void apply()} disabled={busy || ops.length === 0}>
+          <Button variant="primary" onClick={() => void apply()} disabled={busy || ops.length === 0 || !!selected?.disabled}>
             {busy && <Spinner />} Apply
           </Button>
         </>
@@ -76,11 +77,16 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
           <Spinner />
         ) : (
           <>
-            <Field label="Channel" stacked hint="Different channels on neighboring access points avoid interfering with each other.">
+            <Field
+              label="Channel"
+              stacked
+              error={selected?.reason}
+              hint="Different channels on neighboring access points avoid interfering with each other."
+            >
               {(id) => (
                 <select id={id} class="input" disabled={locked} value={draft.channel} onChange={(e) => setDraft({ ...draft, channel: e.currentTarget.value })}>
                   {channels.map((c) => (
-                    <option key={c.value} value={c.value}>
+                    <option key={c.value} value={c.value} disabled={c.disabled}>
                       {c.label}
                     </option>
                   ))}

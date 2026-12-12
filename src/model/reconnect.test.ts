@@ -179,12 +179,26 @@ describe('applyImpact: radar check', () => {
   });
 
   it('transmit power and network changes on a DFS radio restart nothing (measured on the bench)', () => {
-    const { cfg, r } = radio('radio0');
+    const { cfg, r: r0 } = radio('radio0');
     cfg.radio0!.channel = '52';
+    const r = { ...r0, channel: '52' };
     expect(applyImpact(radioOps({ ...radioDraft(r), channel: '52', txpower: '17' }, r, cfg), { wireless: cfg }, HOST).timeoutS).toBeUndefined();
     const { w, draft } = wlan(cfg);
     const impact = applyImpact(wlanOps({ ...draft, maxClients: '20' }, w, cfg), { wireless: cfg }, HOST);
     expect(impact).toEqual({ reconnect: [], cutoff: [] });
+  });
+
+  it('a 5 GHz radio with a WiFi uplink follows its channel: two minutes, whatever channel is set', () => {
+    const { cfg, r } = radio('radio0');
+    cfg.wanb_sta = { '.name': 'wanb_sta', '.type': 'wifi-iface', '.anonymous': false, '.index': 9, device: 'radio0', mode: 'sta', network: 'wanb', ssid: 'Cafe' };
+    const impact = applyImpact(radioOps({ ...radioDraft(r), channel: '157' }, r, cfg), { wireless: cfg }, HOST);
+    expect(impact.timeoutS).toBe(RADAR_TIMEOUT_S);
+    expect(impact.reconnect[0]).toMatch(/^The 5 GHz radio follows the channel of the network it joins for internet, which may need a radar check/);
+    // Changing the uplink restarts the radio too; standby does not.
+    const join = (values: Record<string, string>) =>
+      applyImpact([{ op: 'set', config: 'wireless', section: 'wanb_sta', values }], { wireless: cfg }, HOST);
+    expect(join({ ssid: 'Other' }).timeoutS).toBe(RADAR_TIMEOUT_S);
+    expect(join({ netui_standby: '1' }).timeoutS).toBeUndefined();
   });
 
   it('non-DFS channels and the 2.4 GHz radio need nothing', () => {

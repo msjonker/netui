@@ -8,6 +8,7 @@ import info5 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy0-ap0.
 import info2 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy1-ap0.json';
 import survey5 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy0-ap0.json';
 import survey2 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy1-ap0.json';
+import flint5 from '../../test/fixtures/ubus/flint2/iwinfo.freqlist.phy1-ap0.json';
 import {
   channelLoad,
   channelOptions,
@@ -30,6 +31,29 @@ const s5: IwinfoSurvey = survey5;
 const s2: IwinfoSurvey = survey2;
 
 describe('channels', () => {
+  // Flint 2, US: the driver lists 169-177, which no access point may use.
+  const fl: IwinfoFreqList = flint5;
+  const values = (o: { value: string }[]) => o.map((x) => x.value);
+
+  it('greys out 169-177, and channels whose block does not fit the width', () => {
+    const off = (o: { value: string; disabled?: boolean }[]) => o.filter((x) => x.disabled).map((x) => x.value);
+    // Every channel the driver lists stays.
+    expect(values(channelOptions(fl.results, '5g', '36', 'HE80')).slice(1)).toEqual(fl.results.map((f) => String(f.channel)));
+    expect(off(channelOptions(fl.results, '5g', '36', 'HE20'))).toEqual(['169', '173', '177']);
+    expect(off(channelOptions(fl.results, '5g', '36', 'HE80'))).toEqual(['165', '169', '173', '177']);
+    expect(off(channelOptions(fl.results, '5g', '36', 'HE160'))).toEqual(
+      ['132', '136', '140', '144', '149', '153', '157', '161', '165', '169', '173', '177'],
+    );
+    const at80 = channelOptions(fl.results, '5g', '165', 'HE80');
+    expect(at80.find((o) => o.value === '165')).toMatchObject({
+      label: '165 (5825 MHz) · not at 80 MHz',
+      disabled: true,
+      reason: 'Channel 165 does not work at 80 MHz. Pick a narrower width or another channel.',
+    });
+    expect(at80.find((o) => o.value === '173')).toMatchObject({ label: '173 (5865 MHz) · not allowed', disabled: true });
+    expect(at80.find((o) => o.value === '149')?.disabled).toBeUndefined();
+  });
+
   it('lists the regulatory channels of the band, marking DFS', () => {
     const opts = channelOptions(f5.results, '5g', '36');
     expect(opts[0]).toEqual({ value: 'auto', label: 'Auto' });

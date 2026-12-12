@@ -10,6 +10,9 @@ export interface ChannelOption {
   value: string;
   label: string;
   dfs?: boolean;
+  /** Listed but not usable at this width (or by an access point at all): shown greyed out, with why. */
+  disabled?: boolean;
+  reason?: string;
 }
 
 /**
@@ -20,6 +23,25 @@ export interface ChannelOption {
 export function isDfs(mhz: number): boolean {
   return mhz >= 5250 && mhz <= 5730;
 }
+
+/**
+ * 5 GHz channels 169-177 (U-NII-4, 5845-5885 MHz): drivers list them, but the
+ * regulatory database marks them no-IR, so no access point may start there
+ * (the radio would stay down). Derived from the frequency, like isDfs.
+ */
+export function apAllowed(mhz: number): boolean {
+  return !(mhz > 5835 && mhz < 5925);
+}
+
+/** First channel of the `width` MHz block a 5 GHz channel belongs to (36-48, 52-64, ..., 149-161 for 80). */
+export function blockStart(channel: number, width: number): number {
+  const span = 4 * Math.max(1, width / 20);
+  const base = channel >= 149 ? 149 : 36;
+  return base + Math.floor((channel - base) / span) * span;
+}
+
+/** The width in an htmode ("HE80" -> 80); 20 without one. */
+export const htmodeWidth = (htmode: string | undefined) => Math.max(20, Number(/\d+/.exec(htmode ?? '')?.[0] ?? 20));
 
 /**
  * Whether a 5 GHz radio on `channel` at the width in `htmode` (e.g. HE80)
@@ -33,25 +55,44 @@ export function needsRadarCheck(band: string | undefined, channel: string, htmod
   if (channel === 'auto' || channel === '') return 'maybe';
   const ch = Number(channel);
   if (!Number.isInteger(ch)) return false;
-  const width = Math.max(20, Number(/\d+/.exec(htmode ?? '')?.[0] ?? 20));
-  const span = width / 5;
-  const base = ch >= 149 ? 149 : 36;
-  const first = base + Math.floor((ch - base) / span) * span;
-  for (let c = first; c < first + span; c += 4) if (isDfs(5000 + 5 * c)) return true;
+  const width = htmodeWidth(htmode);
+  const first = blockStart(ch, width);
+  for (let c = first; c < first + width / 5; c += 4) if (isDfs(5000 + 5 * c)) return true;
   return false;
 }
 
+/** On 5 GHz, whether `width` MHz on `channel` has its whole block among `usable`; other bands: always. */
+function blockFits(usable: Set<number>, band: Band | undefined, channel: number, width: number): boolean {
+  if (band !== '5g' || width <= 20) return true;
+  const first = blockStart(channel, width);
+  for (let c = first; c < first + width / 5; c += 4) if (!usable.has(c)) return false;
+  return true;
+}
+
 /**
- * Auto plus every channel the regulatory domain allows on this band. Keeps an
+ * Auto plus every channel the driver lists on this band. Those an access point
+ * cannot use at the width in `htmode` stay listed but disabled, with why: on
+ * 5 GHz 169-177 (see apAllowed), and a wider channel whose block is not all
+ * allowed (165 is 20 MHz only; 160 MHz is 36-64 or 100-128). Keeps an
  * unlisted current value; it is only flagged once the list has loaded.
  */
-export function channelOptions(freqs: IwinfoFreq[] | undefined, band: Band | undefined, current: string): ChannelOption[] {
+export function channelOptions(freqs: IwinfoFreq[] | undefined, band: Band | undefined, current: string, htmode?: string): ChannelOption[] {
   const ghz = band && BAND_GHZ[band];
+  const width = band === '5g' ? htmodeWidth(htmode) : 20;
+  const mine = (freqs ?? []).filter((f) => !ghz || f.band === ghz);
+  const ok = (f: IwinfoFreq) => band !== '5g' || apAllowed(f.mhz);
+  const usable = new Set(mine.filter(ok).map((f) => f.channel));
   const opts: ChannelOption[] = [{ value: 'auto', label: 'Auto' }];
-  for (const f of freqs ?? []) {
-    if (ghz && f.band !== ghz) continue;
+  for (const f of mine) {
     const dfs = isDfs(f.mhz);
-    opts.push({ value: String(f.channel), label: `${f.channel} (${f.mhz} MHz)${dfs ? ' · DFS' : ''}`, dfs });
+    const base = `${f.channel} (${f.mhz} MHz)${dfs ? ' · DFS' : ''}`;
+    if (!ok(f)) {
+      opts.push({ value: String(f.channel), label: `${base} · not allowed`, dfs, disabled: true, reason: `Channel ${f.channel} is not allowed for WiFi networks here.` });
+    } else if (!blockFits(usable, band, f.channel, width)) {
+      opts.push({ value: String(f.channel), label: `${base} · not at ${width} MHz`, dfs, disabled: true, reason: `Channel ${f.channel} does not work at ${width} MHz. Pick a narrower width or another channel.` });
+    } else {
+      opts.push({ value: String(f.channel), label: base, dfs });
+    }
   }
   if (!opts.some((o) => o.value === current)) {
     opts.push({ value: current, label: freqs ? `${current} (not allowed here)` : current });
