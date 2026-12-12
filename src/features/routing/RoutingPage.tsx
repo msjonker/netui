@@ -43,6 +43,7 @@ import {
   Spinner,
   ToggleRow,
 } from '../../components/ui';
+import { Link } from 'wouter-preact';
 
 import { DohCard } from './Doh';
 
@@ -532,7 +533,10 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
           These settings were changed on the router while you were editing.
         </Banner>
       )}
-      <Field label="Upstream DNS">
+      <Field
+        label="Upstream DNS"
+        hint={settings.adguard ? 'Lookups go through AdGuard Home; these servers answer when it does not.' : undefined}
+      >
         {() =>
           settings.encrypted ? (
             <span class="text-muted">DNS over HTTPS (above)</span>
@@ -637,6 +641,19 @@ function DnsTab({ dhcp }: { dhcp: UciConfig | undefined }) {
           </table>
         </div>
       </TableCard>
+      <Card
+        title="AdGuard Home"
+        actions={
+          <Link href="/settings/security/filtering" class="text-accent hover:underline">
+            Go to AdGuard Home
+          </Link>
+        }
+      >
+        <p class="text-xs text-muted">
+          Ad and tracker blocking for the whole network, with the router’s DNS falling back to its own servers if
+          AdGuard stops answering. Set up and switched on in Firewall &amp; Security, Ad Blocking &amp; Filtering.
+        </p>
+      </Card>
       {dhcp && <DohCard dhcp={dhcp} />}
       {dhcp && <DnsSettingsCard dhcp={dhcp} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}

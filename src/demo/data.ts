@@ -408,6 +408,7 @@ export const INSTALLED: Record<AddonKey, boolean> = {
   mesh: false,
   https: true,
   dnsfull: true,
+  adguard: false,
 };
 
 /** The UCI config each add-on brings. */
