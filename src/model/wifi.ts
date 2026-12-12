@@ -35,8 +35,8 @@ export interface Radio {
   live?: { channel?: number; txpower?: number; frequency?: number; noise?: number };
   /** Live AP interface on this radio (for survey), if any is up. */
   ifname?: string;
-  /** SSID this radio joins as a client (a WiFi uplink): the radio then runs on that network's channel. */
-  uplink?: string;
+  /** Network this radio joins as a client (a WiFi uplink): the radio then runs on that network's channel. */
+  uplink?: { ssid: string; network?: string };
 }
 
 export interface WlanMember {
@@ -259,9 +259,8 @@ export function normalizeWifi(wireless: UciConfig, live: LiveDevice[] = []): Wif
       live: dev?.info && { channel: dev.info.channel, txpower: dev.info.txpower, frequency: dev.info.frequency, noise: dev.info.noise },
       ifname: bool(s.disabled, false) ? undefined : dev?.ifname,
       uplink: sectionsOfType(wireless, 'wifi-iface')
-        .filter((i) => str(i.device) === s['.name'] && str(i.mode) === 'sta' && !bool(i.disabled, false))
-        .map((i) => str(i.ssid))
-        .find(Boolean),
+        .filter((i) => str(i.device) === s['.name'] && str(i.mode) === 'sta' && !bool(i.disabled, false) && str(i.ssid))
+        .map((i) => ({ ssid: str(i.ssid)!, network: list(i.network)[0] }))[0],
     };
   });
   const radioBySection = new Map(radios.map((r) => [r.section, r]));
@@ -662,15 +661,26 @@ export function validateRadio(d: RadioDraft): string | null {
   return null;
 }
 
-/**
- * When the radio runs on another channel than the one saved: a WiFi uplink on
- * the radio pins it to the upstream network's channel. Undefined when it matches,
- * on Auto, or before the live channel is known.
- */
-export function runningNote(r: Radio): string | undefined {
+/** The live channel when it is not the one saved (not on Auto); undefined before it is known. */
+export function offChannel(r: Radio): number | undefined {
   const now = r.live?.channel;
-  if (!now || r.channel === 'auto' || String(now) === r.channel) return undefined;
-  return r.uplink ? `Running on ${now}: it follows ${r.uplink}, which this radio joins for internet.` : `Running on ${now}.`;
+  return now && r.channel !== 'auto' && String(now) !== r.channel ? now : undefined;
+}
+
+/**
+ * Why the radio runs on another channel than the one saved: a WiFi uplink on
+ * the radio pins it to the upstream network's channel. 'wanb' is Multi-WAN's
+ * WAN2 (model/multiwan, not imported: it would join the first load).
+ */
+export function offChannelReason(r: Radio): string {
+  if (!r.uplink) return 'Not the channel set.';
+  return `Channel set by the ${r.uplink.network === 'wanb' ? 'WAN2 ' : ''}WiFi uplink (${r.uplink.ssid}).`;
+}
+
+/** The channel field's note in the radio form, when the radio runs on another channel. */
+export function runningNote(r: Radio): string | undefined {
+  const now = offChannel(r);
+  return now ? `Running on ${now}. ${offChannelReason(r)}` : undefined;
 }
 
 /** Ops for one radio. A new country is written to every radio: they share one regulatory domain. */

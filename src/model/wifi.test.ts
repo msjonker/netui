@@ -194,10 +194,12 @@ describe('DL-WRX36 wireless', () => {
     const w = wrx();
     const note = () => runningNote(normalizeWifi(w, wrxLive).radios[0]!);
     w.radio0!.channel = '157';
-    expect(note()).toBe('Running on 36.');
+    expect(note()).toBe('Running on 36. Not the channel set.');
     w.wanb_sta = { '.name': 'wanb_sta', '.type': 'wifi-iface', '.anonymous': false, '.index': 9, device: 'radio0', mode: 'sta', ssid: 'Upstream' };
-    expect(normalizeWifi(w, wrxLive).radios[0]!.uplink).toBe('Upstream');
-    expect(note()).toBe('Running on 36: it follows Upstream, which this radio joins for internet.');
+    expect(normalizeWifi(w, wrxLive).radios[0]!.uplink).toEqual({ ssid: 'Upstream', network: undefined });
+    expect(note()).toBe('Running on 36. Channel set by the WiFi uplink (Upstream).');
+    w.wanb_sta!.network = 'wanb';
+    expect(note()).toBe('Running on 36. Channel set by the WAN2 WiFi uplink (Upstream).');
     w.radio0!.channel = '36';
     expect(note()).toBeUndefined();
     w.radio0!.channel = 'auto';
