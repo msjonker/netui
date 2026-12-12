@@ -1,0 +1,32 @@
+#!/bin/sh /etc/rc.common
+# Sends devices' DNS to AdGuard Home while it answers, and straight to the
+# router's DNS when it does not (/usr/libexec/netui/adguard). Runs while
+# AdGuard Home is enabled; netui.adguard service starts and stops it with it.
+# A change in the router's DNS settings (dhcp) updates the router rule in
+# AdGuard's upstream servers (netui.adguard sync).
+
+START=95
+USE_PROCD=1
+
+start_service() {
+	if [ ! -x /usr/bin/AdGuardHome ] || ! /etc/init.d/adguardhome enabled; then
+		/usr/libexec/netui/adguard off
+		return 0
+	fi
+	procd_open_instance
+	procd_set_param command /usr/libexec/netui/adguard watch
+	procd_set_param respawn
+	procd_close_instance
+}
+
+stop_service() {
+	/usr/libexec/netui/adguard off
+}
+
+reload_service() {
+	ubus -t 60 call netui.adguard sync >/dev/null 2>&1
+}
+
+service_triggers() {
+	procd_add_reload_trigger dhcp
+}
