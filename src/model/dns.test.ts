@@ -74,7 +74,6 @@ describe('dnsmasq settings', () => {
       rebindProtection: true,
       rebindAllowed: [],
       encrypted: false,
-      adguard: false,
     });
   });
 

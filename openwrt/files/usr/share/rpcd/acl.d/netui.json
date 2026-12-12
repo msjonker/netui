@@ -30,7 +30,7 @@
 				"netui.packages": [ "status" ],
 				"netui.history": [ "list" ]
 			},
-			"uci": [ "network", "wireless", "dhcp", "firewall", "system", "sqm", "upnpd", "ddns", "wifi_schedule", "usteer", "nlbwmon", "mwan3", "adblock-fast", "opennds", "https-dns-proxy", "cloudflared", "uhttpd" ],
+			"uci": [ "network", "wireless", "dhcp", "firewall", "system", "sqm", "upnpd", "ddns", "wifi_schedule", "usteer", "nlbwmon", "mwan3", "adblock-fast", "adguardhome", "opennds", "https-dns-proxy", "cloudflared", "uhttpd" ],
 			"file": {
 				"/usr/sbin/nlbw": [ "exec" ]
 			},
@@ -68,7 +68,7 @@
 				"/etc/init.d/https-dns-proxy": [ "exec" ]
 			},
 			"cgi-io": [ "upload" ],
-			"uci": [ "network", "wireless", "dhcp", "firewall", "system", "sqm", "upnpd", "ddns", "wifi_schedule", "usteer", "nlbwmon", "mwan3", "adblock-fast", "opennds", "https-dns-proxy", "cloudflared", "uhttpd" ]
+			"uci": [ "network", "wireless", "dhcp", "firewall", "system", "sqm", "upnpd", "ddns", "wifi_schedule", "usteer", "nlbwmon", "mwan3", "adblock-fast", "adguardhome", "opennds", "https-dns-proxy", "cloudflared", "uhttpd" ]
 		}
 	},
 	"netui-viewer": {

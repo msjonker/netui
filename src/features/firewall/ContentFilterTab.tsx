@@ -37,7 +37,7 @@ export function ContentFilterTab({
   return (
     <div class="space-y-4">
       <Suspense fallback={null}>
-        <AdGuardCard dhcp={dhcp} />
+        <AdGuardCard />
       </Suspense>
       {adblock && <AdBlockingCard filtered={filters.some((f) => f.level !== 'none')} />}
       <Card title="Content Filtering" flush>
