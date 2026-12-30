@@ -101,6 +101,15 @@ describe('wallClock', () => {
     expect(nextClockTime('07:00', t, 'America/New_York')).toBe(Date.parse('2026-11-23T12:00:00Z') / 1000);
     expect(nextClockTime('02:30', t, 'UTC')).toBe(Date.parse('2026-11-24T02:30:00Z') / 1000);
   });
+  it('keeps to that clock when it changes in between', () => {
+    const next = (hhmm: string, at: string) => new Date(nextClockTime(hhmm, new Date(at), 'America/New_York') * 1000).toISOString();
+    // Forward on 2026-03-08, back on 2026-11-01, both at 02:00.
+    expect(next('07:00', '2026-03-08T03:00:00Z')).toBe('2026-03-08T11:00:00.000Z');
+    expect(next('07:00', '2026-11-01T02:00:00Z')).toBe('2026-11-01T12:00:00.000Z');
+    expect(next('01:30', '2026-03-08T03:00:00Z')).toBe('2026-03-08T06:30:00.000Z');
+    // 02:30 does not exist that night: an hour later, not an hour early.
+    expect(next('02:30', '2026-03-08T03:00:00Z')).toBe('2026-03-08T07:30:00.000Z');
+  });
 });
 
 describe('validatePerson', () => {

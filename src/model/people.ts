@@ -130,7 +130,12 @@ export function nextClockTime(hhmm: string, at: Date, zone?: string): number {
   const target = minutes(hhmm) ?? 7 * 60;
   const wall = wallClock(at, zone);
   const ahead = (target - wall.minutes + 1440) % 1440 || 1440;
-  return Math.floor(at.getTime() / 60_000) * 60 + ahead * 60;
+  const then = Math.floor(at.getTime() / 60_000) * 60 + ahead * 60;
+  // The clock may change on the way: what it shows then says by how much.
+  const shown = (t: number) => wallClock(new Date(t * 1000), zone).minutes;
+  const fixed = then - ((((shown(then) - target + 2160) % 1440) - 720) * 60);
+  // (A time the clock skips that night: as much after the change.)
+  return shown(fixed) === target ? fixed : then;
 }
 
 /**
