@@ -4,6 +4,7 @@ import type { ManagedDevice } from '../../api/types';
 import { getSession } from '../../api/ubus';
 import { AGENT_SSH, olderAgents } from '../../model/devices';
 import { Banner, Button } from '../../components/ui';
+import { useCopy } from '../../lib/clipboard';
 import { IconCopy } from '../../components/icons';
 
 /**
@@ -18,7 +19,7 @@ export function SshKey({ device }: { device: ManagedDevice }) {
   const readOnly = !!getSession()?.readOnly;
   const [line, setLine] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(line ?? '');
 
   if (device.ssh_key === undefined) return null;
   if (device.ssh_key)
@@ -48,8 +49,6 @@ export function SshKey({ device }: { device: ManagedDevice }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  // Only a page open over HTTPS may write to the clipboard.
-  const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
 
   return (
     <div class="py-2.5">
@@ -89,13 +88,9 @@ export function SshKey({ device }: { device: ManagedDevice }) {
             value={line}
             onFocus={(e) => e.currentTarget.select()}
           />
-          {clipboard ? (
-            <Button onClick={() => void clipboard.writeText(line).then(() => setCopied(true))}>
-              <IconCopy size={14} /> {copied ? 'Copied' : 'Copy'}
-            </Button>
-          ) : (
-            <p class="text-xs text-muted">Click the key to select all of it, then copy it.</p>
-          )}
+          <Button onClick={copy}>
+            <IconCopy size={14} /> {copied ? 'Copied' : 'Copy'}
+          </Button>
         </div>
       )}
     </div>

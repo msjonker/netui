@@ -618,9 +618,7 @@ describe("the gateway's SSH key on an access point", () => {
     expect(drawer.textContent).not.toContain('netui adds it the next time');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Show Key' }));
     const key = (await within(drawer).findByRole('textbox', { name: "This router's SSH key" })) as HTMLTextAreaElement;
-    // jsdom has no clipboard, like a page open over plain HTTP: the key is there to select.
-    expect(within(drawer).queryByRole('button', { name: /Copy$/ })).toBeNull();
-    expect(drawer.textContent).toContain('Click the key to select all of it');
+    // It can be selected by hand too.
     key.focus();
     expect(key.selectionEnd).toBe(key.value.length);
   });

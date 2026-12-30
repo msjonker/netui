@@ -16,6 +16,7 @@ import { Drawer, Modal } from '../../components/overlay';
 import { QrCode } from '../../components/QrCode';
 import { IconCopy, IconDownload, IconPlus } from '../../components/icons';
 import { Banner, Button, Field, FormSection, Segmented } from '../../components/ui';
+import { useCopy } from '../../lib/clipboard';
 
 /**
  * A client whose keys exist only in this browser tab. The private key is
@@ -165,7 +166,6 @@ export function ClientConfigModal({
   onClose: () => void;
 }) {
   const [tunnel, setTunnel] = useState<Tunnel>('full');
-  const [copied, setCopied] = useState(false);
   const text = clientConfigText({
     privateKey: client.privateKey,
     address: client.address,
@@ -177,6 +177,7 @@ export function ClientConfigModal({
     allowedIps: clientAllowedIps(tunnel, server ?? { access: 'internet' }, local),
     keepalive: client.keepalive,
   });
+  const [copied, copy] = useCopy(text);
 
   return (
     <Modal
@@ -185,11 +186,7 @@ export function ClientConfigModal({
       onClose={onClose}
       footer={
         <>
-          <Button
-            onClick={() => {
-              void navigator.clipboard?.writeText(text).then(() => setCopied(true));
-            }}
-          >
+          <Button onClick={copy}>
             <IconCopy size={14} /> {copied ? 'Copied' : 'Copy'}
           </Button>
           <Button onClick={() => download(confFileName(client.name), text)}>

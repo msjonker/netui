@@ -23,6 +23,7 @@ import {
 import { formatBytes, formatDuration } from '../../lib/format';
 import { IconCopy, IconExternal, IconPlus, IconTrash, IconVpn } from '../../components/icons';
 import { Banner, Button, Card, Detail, Dot, Empty, LoadError, Page, Spinner, Stat, Toggle } from '../../components/ui';
+import { useCopy } from '../../lib/clipboard';
 import { AddClientDrawer, ClientConfigModal, type PendingClient } from './ClientForms';
 import { ConfirmModal, CreateServerDrawer, EditServerDrawer, PLAN } from './ServerForms';
 
@@ -34,14 +35,14 @@ const TunnelCard = lazy(() => import('./Tunnel').then((m) => ({ default: m.Tunne
 type Panel = { kind: 'create' } | { kind: 'edit'; iface: string } | { kind: 'client'; iface: string } | null;
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
+  const [done, copy] = useCopy(text);
   return (
     <button
       type="button"
       aria-label={label}
       title={done ? 'Copied' : label}
       class="rounded p-1 text-muted hover:bg-hover hover:text-fg"
-      onClick={() => void navigator.clipboard?.writeText(text).then(() => setDone(true))}
+      onClick={copy}
     >
       <IconCopy size={14} />
     </button>

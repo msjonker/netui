@@ -1,29 +1,12 @@
-import { useState } from 'preact/hooks';
 import { HIDDEN_VALUE } from '../../api/uci';
 import { needsKey, wifiQrPayload, type Wlan } from '../../model/wifi';
 import { Modal } from '../../components/overlay';
 import { QrCode } from '../../components/QrCode';
 import { Button } from '../../components/ui';
-
-/** Clipboard API where available (HTTPS); execCommand on plain HTTP, where it is not. */
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.append(ta);
-    ta.select();
-    document.execCommand?.('copy');
-    ta.remove();
-  }
-}
+import { useCopy } from '../../lib/clipboard';
 
 function CopyRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(value);
   return (
     <div class="flex min-h-9 items-center justify-between gap-3 py-1.5">
       <div class="min-w-0">
@@ -32,12 +15,7 @@ function CopyRow({ label, value, mono }: { label: string; value: string; mono?: 
       </div>
       <Button
         aria-label={`Copy ${label.toLowerCase()}`}
-        onClick={() =>
-          void copyText(value).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          })
-        }
+        onClick={copy}
       >
         {copied ? 'Copied' : 'Copy'}
       </Button>
