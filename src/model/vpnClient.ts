@@ -59,10 +59,11 @@
 //
 // Kill switch: firewall.netui_vpnclient_kill rejects lan -> wan (all devices,
 // or the chosen devices by MAC, which covers their IPv6 too): when the tunnel
-// is down the traffic falls back to the WAN and is refused there. Skipped
-// addresses and sites are let through first (netui_vpnclient_pass,
-// netui_vpnclient_pass4/6): fw4 keeps the config's rule order, so the kill
-// rule is added again after them when it would come first.
+// is down the traffic falls back to the WAN and is refused there. With
+// skipped addresses or sites it is one rule per family (netui_vpnclient_kill,
+// netui_vpnclient_kill6) that leaves them out. Until v0.8.0 they were accepted
+// ahead of it (netui_vpnclient_pass, pass4/6), also ahead of the user's own
+// blocks made later; the next edit removes those.
 //
 // netifd only sets a WireGuard interface up again for proto option changes,
 // so converting the old layout also flips mtu (restartOps, as for the server).
@@ -489,8 +490,6 @@ interface Want {
   config: Config;
   type: string;
   values: Record<string, UciValue>;
-  /** Must come after these sections in the config (fw4 keeps rule order). */
-  after?: string[];
 }
 type Wanted = Record<string, Want>;
 
@@ -516,6 +515,7 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: s
   const sites = entries.filter((e) => e.kind === 'site').map((e) => e.value);
   const lan = lanZone(firewall);
   const wan = wanZoneName(firewall);
+  const off: Record<string, UciValue> = d.enabled ? {} : { enabled: '0' };
 
   addrs.forEach((e, i) => {
     net(`netui_vpnclient_skip${i}`, e.kind === 'ip6' ? 'rule6' : 'rule', {
@@ -589,49 +589,37 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: s
   };
   // Chosen devices' IPv6 to the internet (never in the tunnel) while it is on.
   const blockV6 = d.mode === 'some' && macs.length > 0;
-  const pass: string[] = [];
-  if (d.killSwitch || blockV6) {
-    const accept = (name: string, what: string, values: Record<string, UciValue>) => {
-      fw(name, 'rule', { name: `netui: skip the VPN: ${what}`, src: lan, dest: wan, proto: 'all', target: 'ACCEPT', ...values });
-      pass.push(name);
-    };
-    // Every address listed, IPv6 too: the refusing rules below would refuse it.
-    const listed = entries.filter((e) => e.kind !== 'site').map((e) => e.value);
-    if (listed.length) accept('netui_vpnclient_pass', 'addresses', { dest_ip: listed });
-    if (sites.length) {
-      accept('netui_vpnclient_pass4', 'sites (IPv4)', { ipset: SKIP_SET4 });
-      accept('netui_vpnclient_pass6', 'sites (IPv6)', { ipset: SKIP_SET6 });
-    }
-  }
-  if (blockV6) {
-    const values: Record<string, UciValue> = {
-      name: 'netui: VPN blocks IPv6',
+  // What skips the VPN is left out of the refusing rules, never accepted ahead
+  // of them: an ACCEPT here would also come before a block made later (a
+  // traffic rule lands last), and let what it blocks reach the skipped addresses.
+  const refuse = (name: string, what: string, family: 'ipv4' | 'ipv6' | undefined, values: Record<string, UciValue>) => {
+    const except = addrs.filter((e) => (e.kind === 'ip6') === (family === 'ipv6')).map((e) => `!${withPrefix(e)}`);
+    fw(name, 'rule', {
+      name: what,
       src: lan,
       dest: wan,
-      family: 'ipv6',
+      ...(family ? { family } : {}),
       proto: 'all',
+      ...(family && except.length ? { dest_ip: except } : {}),
+      ...(family && sites.length ? { ipset: `!${family === 'ipv6' ? SKIP_SET6 : SKIP_SET4}` } : {}),
       target: 'REJECT',
-      src_mac: macs,
-    };
-    if (!d.enabled) values.enabled = '0';
-    out['netui_vpnclient_nov6'] = { config: 'firewall', type: 'rule', values, after: pass };
-  }
-
+      ...values,
+      ...off,
+    });
+  };
+  if (blockV6) refuse('netui_vpnclient_nov6', 'netui: VPN blocks IPv6', 'ipv6', { src_mac: macs });
   if (d.killSwitch) {
-    const values: Record<string, UciValue> = {
-      name: 'netui: VPN kill switch',
-      src: lan,
-      dest: wan,
-      proto: 'all',
-      target: 'REJECT',
-    };
-    Object.assign(values, chosen({}));
-    if (!d.enabled) values.enabled = '0';
-    out[clientSection.kill] = { config: 'firewall', type: 'rule', values, after: pass };
+    const what = 'netui: VPN kill switch';
+    // One rule for both families; with exceptions one each (an address or a set is of one family).
+    if (!entries.length) refuse(clientSection.kill, what, undefined, chosen({}));
+    else {
+      refuse(clientSection.kill, what, 'ipv4', chosen({}));
+      // (Devices matched by address have no IPv6 to match.)
+      if (all || macs.length === d.devices.length) refuse('netui_vpnclient_kill6', what, 'ipv6', chosen({}));
+    }
   }
 
   // Multi-WAN: past mwan3, except what skips the VPN (that keeps its failover).
-  const off: Record<string, UciValue> = d.enabled ? {} : { enabled: '0' };
   const past = (name: string, family: 'ipv4' | 'ipv6', set: string) => {
     const skipped = addrs.filter((e) => (e.kind === 'ip6') === (family === 'ipv6')).map((e) => `!${withPrefix(e)}`);
     fw(name, 'rule', {
@@ -774,18 +762,17 @@ const dns4 = (dns: string[]) => dns.filter(isIPv4);
 
 /**
  * dnsmasq's `server=/<site>/<dns>` entries for the chosen sites while the
- * service is on: netui's are the ones that name one of `ours` (the provider's
- * DNS servers, from before and after the change).
+ * service is on: netui's are the ones for a site chosen until now, at one of
+ * `ours` (the provider's DNS servers, from before and after the change). The
+ * address alone is not enough: many providers name a public one, which other
+ * entries on the router may use too.
  */
 function vpnDnsOps(dhcp: UciConfig, ours: string[], wanted: string[]): UciOp[] {
   const s = sectionsOfType(dhcp, 'dnsmasq')[0];
   if (!s) return [];
   const before = list(s.server);
-  const own = new Set(ours);
-  const keep = before.filter((e) => {
-    const m = /^\/[^/]+\/(.+)$/.exec(e);
-    return !(m && own.has(m[1]!));
-  });
+  const own = new Set([...list(dhcp[clientSection.vpnSites]?.domain).flatMap((site) => ours.map((ip) => `/${site}/${ip}`)), ...wanted]);
+  const keep = before.filter((e) => !own.has(e));
   const after = [...keep, ...wanted];
   if (after.length === before.length && after.every((e, i) => e === before[i])) return [];
   return after.length
@@ -809,7 +796,7 @@ function currentModeSections(ctx: Ctx): { config: Config; name: string }[] {
   return [...of('network', ctx.network), ...of('firewall', ctx.firewall), ...of('dhcp', ctx.dhcp)];
 }
 
-/** Bring the router's sections in line with `wanted`: add, change (every option), move or delete. */
+/** Bring the router's sections in line with `wanted`: add, change (every option) or delete. */
 function sync(wanted: Wanted, current: { config: Config; name: string }[], ctx: Ctx): UciOp[] {
   const ops: UciOp[] = current
     .filter((c) => !wanted[c.name])
@@ -817,10 +804,7 @@ function sync(wanted: Wanted, current: { config: Config; name: string }[], ctx: 
   for (const [name, w] of Object.entries(wanted)) {
     const conf = ctx[w.config];
     const before = conf[name];
-    // A section that has to follow one that is new, or that comes later now.
-    const misplaced =
-      !!before && (w.after ?? []).some((a) => !conf[a] || Number(conf[a]!['.index']) > Number(before['.index']));
-    if (!before || before['.type'] !== w.type || misplaced) {
+    if (!before || before['.type'] !== w.type) {
       if (before) ops.push({ op: 'delete', config: w.config, section: name });
       ops.push({ op: 'add', config: w.config, type: w.type, name, values: w.values });
       continue;

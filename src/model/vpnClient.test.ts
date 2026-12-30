@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { wrxFixtures } from '../../test/fixtures';
 import { FakeRouter, stageOn } from '../../test/fakeRouter';
 import { fakeKey } from '../../test/fakeReads/vpn';
-import type { UciConfig, WgInstances } from '../api/types';
+import type { WgInstances } from '../api/types';
 import type { UciOp } from '../api/uci';
 import { normalizeVpn } from './vpn';
 import {
@@ -60,12 +60,6 @@ function staged(ctx: Ctx, ops: UciOp[]): Ctx {
 }
 
 const ALL: ClientDraft = { enabled: true, mode: 'all', devices: [], killSwitch: false, skip: [], sites: [] };
-
-/** Section names in config order. */
-const order = (c: UciConfig) =>
-  Object.values(c)
-    .sort((a, b) => Number(a['.index']) - Number(b['.index']))
-    .map((x) => x['.name']);
 
 describe('parseWgConf', () => {
   it('reads a provider file', () => {
@@ -293,11 +287,9 @@ describe('VPN client config', () => {
       family: 'ipv6',
       target: 'REJECT',
       src_mac: ['02:42:c0:a8:01:c9'],
+      // Skipped addresses are left out.
+      dest_ip: ['!2001:db8::1/128'],
     });
-    // Skipped addresses are let through first.
-    expect(out.firewall.netui_vpnclient_pass).toMatchObject({ dest_ip: ['2001:db8::1'], target: 'ACCEPT' });
-    const fw = order(out.firewall);
-    expect(fw.indexOf('netui_vpnclient_nov6')).toBeGreaterThan(fw.indexOf('netui_vpnclient_pass'));
     // No routing rule refuses anyone's IPv6 in this mode.
     expect(out.network.netui_vpnclient_all6).toBeUndefined();
     // Switched off with the service.
@@ -309,39 +301,54 @@ describe('VPN client config', () => {
     expect(noMac.firewall.netui_vpnclient_nov6).toBeUndefined();
   });
 
-  it('lets skipped traffic past the kill switch, which stays after those rules', () => {
+  it('leaves skipped traffic out of the kill switch, one rule per family', () => {
     const c = wrx();
     let s = staged(c, createClientOps(conf(), { ...ALL, killSwitch: true }, c));
+    // Nothing skipped: one rule for both.
+    expect(s.firewall.netui_vpnclient_kill!.family).toBeUndefined();
+    expect(s.firewall.netui_vpnclient_kill6).toBeUndefined();
     let v = normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!;
-    const ops = editClientOps(v, { ...clientDraft(v, () => undefined), skip: ['203.0.113.0/24', '2001:db8::1', 'example.com'] }, s);
-    // The kill rule existed before the new ones: deleted and added after them.
-    expect(ops.filter((o) => 'section' in o && o.section === 'netui_vpnclient_kill').map((o) => o.op)).toEqual(['delete']);
-    s = staged(s, ops);
-    expect(s.firewall.netui_vpnclient_pass).toMatchObject({
-      src: 'lan',
-      dest: 'wan',
-      target: 'ACCEPT',
-      proto: 'all',
-      dest_ip: ['203.0.113.0/24', '2001:db8::1'],
-    });
-    expect(s.firewall.netui_vpnclient_pass4).toMatchObject({ ipset: 'netui_vpnskip4', target: 'ACCEPT' });
-    expect(s.firewall.netui_vpnclient_pass6).toMatchObject({ ipset: 'netui_vpnskip6', target: 'ACCEPT' });
-    const fw = order(s.firewall);
-    expect(fw.indexOf('netui_vpnclient_kill')).toBeGreaterThan(fw.indexOf('netui_vpnclient_pass6'));
-    expect(fw.indexOf('netui_vpnclient_kill')).toBeGreaterThan(fw.indexOf('netui_vpnclient_pass'));
+    s = staged(s, editClientOps(v, { ...clientDraft(v, () => undefined), skip: ['203.0.113.0/24', '2001:db8::1', 'example.com'] }, s));
+    const kill = { src: 'lan', dest: 'wan', proto: 'all', target: 'REJECT' };
+    expect(s.firewall.netui_vpnclient_kill).toMatchObject({ ...kill, family: 'ipv4', dest_ip: ['!203.0.113.0/24'], ipset: '!netui_vpnskip4' });
+    expect(s.firewall.netui_vpnclient_kill6).toMatchObject({ ...kill, family: 'ipv6', dest_ip: ['!2001:db8::1/128'], ipset: '!netui_vpnskip6' });
 
-    // In place now: an edit that keeps them leaves the kill rule alone.
+    // In place now: an edit that keeps them leaves the kill rules alone.
     v = normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!;
+    expect(v.killSwitch).toBe(true);
     const more = editClientOps(v, { ...clientDraft(v, () => undefined), skip: [...v.skip, 'example.org'] }, s);
     expect(more).toEqual([
       { op: 'set', config: 'dhcp', section: 'netui_vpnclient_skip', values: { domain: ['example.com', 'example.org'] } },
     ]);
-    // Without the kill switch the pass rules go too.
+    // Only IPv4 addresses skipped: IPv6 is still refused.
+    const v4 = staged(s, editClientOps(v, { ...clientDraft(v, () => undefined), skip: ['203.0.113.0/24'] }, s));
+    expect(v4.firewall.netui_vpnclient_kill6).toMatchObject({ family: 'ipv6', target: 'REJECT' });
+    expect(v4.firewall.netui_vpnclient_kill6!.dest_ip).toBeUndefined();
+    expect(v4.firewall.netui_vpnclient_kill6!.ipset).toBeUndefined();
     s = staged(s, editClientOps(v, { ...clientDraft(v, () => undefined), killSwitch: false }, s));
-    expect(s.firewall.netui_vpnclient_pass).toBeUndefined();
-    expect(s.firewall.netui_vpnclient_pass4).toBeUndefined();
     expect(s.firewall.netui_vpnclient_kill).toBeUndefined();
+    expect(s.firewall.netui_vpnclient_kill6).toBeUndefined();
     expect(s.firewall.netui_vpnclient_mark4).toBeDefined();
+  });
+
+  it('never accepts skipped traffic itself, so a block made later still wins', () => {
+    // Every mode, on and off: rules that accept would come before a block added last.
+    const c = wrx();
+    const base = { ...ALL, skip: ['203.0.113.0/24', 'example.com'], sites: ['video.example.org'] };
+    for (const mode of ['all', 'some', 'sites'] as const)
+      for (const enabled of [true, false])
+        for (const killSwitch of [true, false]) {
+          const devices = mode === 'some' ? [{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }] : [];
+          const s = staged(c, createClientOps(conf(), { ...base, mode, enabled, killSwitch, devices }, c));
+          const accepts = Object.values(s.firewall).filter((r) => r['.name'].startsWith('netui_vpnclient_') && r.target === 'ACCEPT');
+          expect(accepts, `${mode} ${enabled} ${killSwitch}`).toEqual([]);
+        }
+    // A setup from before accepted them: the next edit takes those rules out.
+    const old = staged(staged(c, createClientOps(conf(), { ...base, killSwitch: true }, c)), [
+      { op: 'add', config: 'firewall', type: 'rule', name: 'netui_vpnclient_pass', values: { src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', dest_ip: ['203.0.113.0/24'] } },
+    ]);
+    const v = normalizeVpnClient(old.network, old.firewall, undefined, undefined, 0, old.dhcp)!;
+    expect(editClientOps(v, clientDraft(v, () => undefined), old)).toEqual([{ op: 'delete', config: 'firewall', section: 'netui_vpnclient_pass' }]);
   });
 
   it('switches modes in place without restarting the tunnel, and writes nothing when unchanged', () => {
@@ -453,6 +460,24 @@ describe('VPN client config', () => {
 });
 
 describe('chosen sites', () => {
+  it('leaves other DNS entries at the same server alone', () => {
+    const c = wrx();
+    const dm = Object.values(c.dhcp).find((x) => x['.type'] === 'dnsmasq')!['.name'];
+    c.dhcp[dm] = { ...c.dhcp[dm]!, server: ['/internal.example/10.66.0.1', '9.9.9.9'] };
+    const d: ClientDraft = { ...ALL, mode: 'sites', sites: ['video.example.org', 'news.example.org'] };
+    let s = staged(c, createClientOps(conf(), d, c));
+    expect(s.dhcp[dm]!.server).toEqual(['/internal.example/10.66.0.1', '9.9.9.9', '/video.example.org/10.66.0.1', '/news.example.org/10.66.0.1']);
+    // A site taken off the list goes; the other entries stay.
+    const v = normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!;
+    s = staged(s, editClientOps(v, { ...clientDraft(v, () => undefined), sites: ['news.example.org'] }, s));
+    expect(s.dhcp[dm]!.server).toEqual(['/internal.example/10.66.0.1', '9.9.9.9', '/news.example.org/10.66.0.1']);
+    // Set up again with another file, and removed.
+    s = staged(s, createClientOps(conf(), { ...d, sites: ['other.example.org'] }, s));
+    expect(s.dhcp[dm]!.server).toEqual(['/internal.example/10.66.0.1', '9.9.9.9', '/other.example.org/10.66.0.1']);
+    s = staged(s, deleteClientOps(s));
+    expect(s.dhcp[dm]!.server).toEqual(['/internal.example/10.66.0.1', '9.9.9.9']);
+  });
+
   const SITES: ClientDraft = { ...ALL, mode: 'sites', sites: ['203.0.113.0/24', 'video.example.org', '2001:db8::1'] };
   const conf4 = () => parseWgConf(CONF.replace(', fd00:66::2/128', '').replace(', ::/0', '')) as WgConf;
 

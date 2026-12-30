@@ -277,7 +277,7 @@ describe('VPN Service (the router as a client)', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Set Up' }));
     await applyReviewed();
     expect(router.configs.network!.netui_vpnclient_skip0).toMatchObject({ dest: '203.0.113.0/24', lookup: 'main' });
-    expect(router.configs.firewall!.netui_vpnclient_pass).toMatchObject({ dest_ip: ['203.0.113.0/24'], target: 'ACCEPT' });
+    expect(router.configs.firewall!.netui_vpnclient_kill).toMatchObject({ dest_ip: ['!203.0.113.0/24'], target: 'REJECT' });
     expect(await screen.findByText('203.0.113.0/24')).toBeTruthy();
     expect(screen.getByText('Their internet is blocked')).toBeTruthy();
   });
