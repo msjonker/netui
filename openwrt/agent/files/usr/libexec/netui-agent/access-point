@@ -33,7 +33,9 @@ save() {
 	tmp="$BEFORE.new"
 	rm -rf "$tmp"
 	mkdir -p "$tmp/config"
-	cp -p /etc/config/* "$tmp/config/"
+	for f in /etc/config/*; do
+		if [ -f "$f" ]; then cp -p "$f" "$tmp/config/"; fi
+	done
 	grep '^root:' /etc/shadow >"$tmp/shadow-root" || true
 	for f in crt key; do
 		path=$(uci -q get "uhttpd.main.$([ $f = crt ] && echo cert || echo key)" || echo "/etc/uhttpd.$f")
@@ -73,11 +75,19 @@ if uci show network 2>/dev/null | grep -q "=bridge-vlan$" && [ -n "$add_wan" ]; 
 	exit 1
 fi
 
+# The LAN's DHCP settings, under whatever name. None where they were deleted
+# (or dnsmasq was) to make an access point: DHCP is off then.
+lan_pools=$(uci -q show dhcp | sed -n "s/^dhcp\.\(.*\)\.interface='lan'$/\1/p")
+dhcp_on=
+for p in $lan_pools; do
+	if [ "$(uci -q get "dhcp.$p.ignore")" != 1 ]; then dhcp_on=1; fi
+done
+
 # Already an access point with a fixed address: keep it. A router's usual
 # fixed address (192.168.1.1, its DHCP server on) would clash with the
 # gateway's, so that one becomes DHCP.
 keep_static=
-if [ "$(uci -q get network.lan.proto)" = static ] && [ "$(uci -q get dhcp.lan.ignore)" = 1 ]; then
+if [ "$(uci -q get network.lan.proto)" = static ] && [ -z "$dhcp_on" ]; then
 	keep_static=1
 fi
 
@@ -113,12 +123,14 @@ else
 		uci -q delete "network.lan.$o" || true
 	done
 fi
-uci set dhcp.lan.ignore='1'
-uci set dhcp.lan.ra='disabled'
-uci set dhcp.lan.dhcpv6='disabled'
-uci set dhcp.lan.ndp='disabled'
 uci commit network
-uci commit dhcp
+for p in $lan_pools; do
+	uci set "dhcp.$p.ignore=1"
+	uci set "dhcp.$p.ra=disabled"
+	uci set "dhcp.$p.dhcpv6=disabled"
+	uci set "dhcp.$p.ndp=disabled"
+done
+uci -q commit dhcp || true
 
 /etc/init.d/firewall disable 2>/dev/null || true
 /etc/init.d/firewall stop 2>/dev/null || true
