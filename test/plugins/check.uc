@@ -100,6 +100,17 @@ unlink('/tmp/ct-small');
 let t = call('netui.traffic', 'connections');
 check(type(t.r?.text) == 'string' && type(t.r?.partial) == 'bool', 'netui.traffic connections answers', `${t.ms} ms`);
 
+// What viewers get instead of the config: no credentials, also not those in a
+// Dynamic DNS service's own URL or proxy.
+if (!access('/etc/config/ddns')) {
+	writefile('/etc/config/ddns', "config service 'home'\n\toption update_url 'https://user:sesame@dyn.example.net/?token=sesame'\n" +
+		"\toption proxy 'user:sesame@192.0.2.1:3128'\n\toption param_enc 'sesame'\n\toption password 'sesame'\n\toption lookup_host 'home.example.net'\n");
+	const d = call('netui.config', 'get', { config: 'ddns' }).r?.values?.home;
+	unlink('/etc/config/ddns');
+	check(d?.lookup_host == 'home.example.net' && d.update_url == '********' && index(sprintf('%J', d), 'sesame') < 0,
+		'netui.config leaves out passwords inside other options', sprintf('%J', d));
+}
+
 // The bridge table: a list (empty without a bridge), or a plain error where
 // ucode's rtnl module is missing; never a failed call.
 // Counting refused connections is off unless netui_watch turned it on: no sets, nothing to show.

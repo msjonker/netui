@@ -13,7 +13,7 @@ export const CONFIG_PACKAGES = [
 
 export function isSecretOption(name: string): boolean {
   if (name === 'public_key') return false;
-  return /password|passwd|passphrase|secret|token|(^|_)psk$|_key$|^key[0-9]?$|^r[01]kh$|^pin(code)?$|faskey/i.test(name);
+  return /password|passwd|passphrase|secret|token|(^|_)psk$|_key$|^key[0-9]?$|^r[01]kh$|^pin(code)?$|faskey|_(pwd|pass)$|^puk$|^(update_url|param_enc|param_opt|proxy)$/i.test(name);
 }
 
 export function maskConfig(cfg: UciConfig): UciConfig {
