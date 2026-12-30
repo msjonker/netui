@@ -258,7 +258,8 @@ from netui's **Devices** page. On that router:
 On the gateway, open **Devices**: the router appears under *Ready to adopt*
 (one that did not answer is checked again every 10 minutes, or when its DHCP
 lease renews; **Scan Again** checks now). Click **Adopt**, name it, and give
-its current root password (empty on a fresh install). netui then gives it a
+its current root password (empty on a fresh install). If it does not answer
+over HTTPS, netui asks before it sends passwords unencrypted. netui then gives it a
 dedicated login and a new random root password (shown on its details page),
 and copies the gateway's WiFi networks to it. With netui-agent 0.7.3 and later
 it also adds an SSH key of the gateway's to root's authorized keys there (one

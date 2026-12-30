@@ -656,8 +656,9 @@ from your main router, so you set everything up in one place.
    with a cable.
 3. **Adopt it.** Open **Devices** in netui. After a few seconds it appears
    under **Ready to Adopt**. Click **Adopt**, give it a name ("Upstairs"), and
-   enter its current root password. It restarts its network and then
-   broadcasts your WiFi networks. Not there after a minute? Click **Scan
+   enter its current root password. (Without HTTPS on it, netui asks first:
+   passwords would cross your network unencrypted.) It restarts its network
+   and then broadcasts your WiFi networks. Not there after a minute? Click **Scan
    again**: a device that did not answer the first time is otherwise checked
    again only every 10 minutes.
 
