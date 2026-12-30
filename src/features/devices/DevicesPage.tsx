@@ -25,6 +25,7 @@ import { formatDuration } from '../../lib/format';
 import { normalizeMac } from '../../lib/mac';
 import { IconAccessPoint, IconRouter } from '../../components/icons';
 import { Banner, Button, Card, Dot, Empty, LoadError, Page, Pill, Spinner } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { AdoptModal } from './AdoptModal';
 import { DeviceDrawer } from './DeviceDrawer';
 
@@ -153,9 +154,9 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
                   <td class="text-right">
                     <span class="inline-flex items-center gap-2">
                       {p.adopted && <Pill tone="warn">Managed by another gateway</Pill>}
-                      <Button variant={p.adopted ? 'secondary' : 'primary'} onClick={() => onAdopt(p)}>
+                      <AdminButton variant={p.adopted ? 'secondary' : 'primary'} onClick={() => onAdopt(p)}>
                         Adopt
-                      </Button>
+                      </AdminButton>
                     </span>
                   </td>
                 </tr>

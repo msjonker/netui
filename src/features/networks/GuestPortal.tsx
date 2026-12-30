@@ -11,6 +11,7 @@ import { portalDraft, portalOps, readPortal, sessionLabel, validatePortal, SESSI
 import { formatBytes, formatDuration } from '../../lib/format';
 import { useDraft } from '../../lib/useDraft';
 import { Banner, Button, Card, Dot, Empty, Field, Spinner, ToggleRow } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { AddonCard } from '../../components/InstallAddon';
 
 const PLAN = { returnTo: '/settings/networks' };
@@ -73,9 +74,9 @@ function Guests({ clients }: { clients: PortalClient[] }) {
                     {signedIn ? `↓ ${formatBytes((g.download ?? 0) * 1024)} ↑ ${formatBytes((g.upload ?? 0) * 1024)}` : '—'}
                   </td>
                   <td class="text-right">
-                    <Button disabled={busy === g.mac} onClick={() => void act(g.mac, signedIn ? 'portal_deauth' : 'portal_auth')}>
+                    <AdminButton disabled={busy === g.mac} onClick={() => void act(g.mac, signedIn ? 'portal_deauth' : 'portal_auth')}>
                       {signedIn ? 'Sign Out' : 'Let In'}
-                    </Button>
+                    </AdminButton>
                   </td>
                 </tr>
               );

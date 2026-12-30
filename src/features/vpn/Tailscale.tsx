@@ -22,6 +22,7 @@ import {
 } from '../../model/tailscale';
 import { IconChevronRight, IconExternal } from '../../components/icons';
 import { Banner, Button, Card, Detail, Dot, Pill, Spinner, Stat, ToggleRow } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { PLAN } from './ServerForms';
 import { AddonMissing } from '../../components/InstallAddon';
 
@@ -130,17 +131,17 @@ export function TailscaleCard({
         ts.state === 'running' || ts.state === 'stopped' ? (
           <>
             {ts.state === 'running' ? (
-              <Button onClick={() => void run(tailscaleDown)} disabled={busy}>
+              <AdminButton onClick={() => void run(tailscaleDown)} disabled={busy}>
                 Disconnect
-              </Button>
+              </AdminButton>
             ) : (
-              <Button onClick={() => void run(tailscaleUp, true)} disabled={busy}>
+              <AdminButton onClick={() => void run(tailscaleUp, true)} disabled={busy}>
                 Connect
-              </Button>
+              </AdminButton>
             )}
-            <Button onClick={() => void run(tailscaleLogout)} disabled={busy}>
+            <AdminButton onClick={() => void run(tailscaleLogout)} disabled={busy}>
               Sign Out
-            </Button>
+            </AdminButton>
           </>
         ) : undefined
       }
@@ -185,13 +186,13 @@ export function TailscaleCard({
               <Spinner /> Getting a sign-in link…
             </p>
           ) : (
-            <Button
+            <AdminButton
               variant="primary"
               disabled={busy || apply.busy}
               onClick={() => withFirewall(current, tailscaleLogin, true)}
             >
               Connect
-            </Button>
+            </AdminButton>
           )}
         </div>
       ) : ts.state === 'starting' ? (

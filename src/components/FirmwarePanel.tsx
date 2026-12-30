@@ -6,6 +6,8 @@ import { Modal } from './overlay';
 import { AddonMissing } from './InstallAddon';
 import { IconExternal } from './icons';
 import { Banner, Button, Spinner } from './ui';
+import { AdminButton } from './AdminButton';
+import { getSession } from '../api/ubus';
 
 const branchOf = (v: string | undefined) => v?.split('.').slice(0, 2).join('.');
 
@@ -77,13 +79,13 @@ export function FirmwarePanel({
         </div>
         <div class="flex shrink-0 gap-2">
           {update && !step && (
-            <Button variant="primary" disabled={busy} onClick={() => setConfirm(update)}>
+            <AdminButton variant="primary" disabled={busy} onClick={() => setConfirm(update)}>
               Update
-            </Button>
+            </AdminButton>
           )}
-          <Button disabled={busy} onClick={() => void fw.check()}>
+          <AdminButton disabled={busy} onClick={() => void fw.check()}>
             {v.checking ? <Spinner /> : 'Check for Updates'}
-          </Button>
+          </AdminButton>
         </div>
       </div>
 
@@ -131,7 +133,7 @@ export function FirmwarePanel({
         </Banner>
       )}
 
-      {v.newerRelease && !busy && (
+      {v.newerRelease && !busy && !getSession()?.readOnly && (
         <p class="text-xs text-muted">
           OpenWrt {v.newerRelease} is out, a major release.{' '}
           <button type="button" class="text-accent hover:underline" onClick={() => setConfirm(v.newerRelease!)}>

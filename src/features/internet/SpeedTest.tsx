@@ -10,7 +10,8 @@ import { bloated, bufferbloat, type Bufferbloat, type Rise } from '../../model/b
 import { readOffload } from '../../model/offload';
 import { shapingOn } from '../../model/offloadBypasses';
 import { IconArrowDown, IconArrowUp } from '../../components/icons';
-import { Banner, Button, Card, Pill, Spinner, Stat } from '../../components/ui';
+import { Banner, Card, Pill, Spinner, Stat } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { AddonCard } from '../../components/InstallAddon';
 
 /** Bits per second in (what the plugin stores). */
@@ -117,7 +118,7 @@ export function SpeedTestCard({ fw, sqm }: { fw?: UciConfig; sqm?: UciConfig }) 
     <Card
       title="Speed Test"
       actions={
-        <Button variant="primary" disabled={s.running} onClick={() => void run()}>
+        <AdminButton variant="primary" disabled={s.running} onClick={() => void run()}>
           {s.running ? (
             <>
               <Spinner /> Testing…
@@ -125,7 +126,7 @@ export function SpeedTestCard({ fw, sqm }: { fw?: UciConfig; sqm?: UciConfig }) 
           ) : (
             'Run Speed Test'
           )}
-        </Button>
+        </AdminButton>
       }
     >
       <div class="space-y-4">

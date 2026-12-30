@@ -10,6 +10,7 @@ import { MESH_SECTION } from '../../model/mesh';
 import { inUse, type Switch } from '../../model/ports';
 import { ApplyDialog, sectionLabelFor } from '../../components/ApplyDialog';
 import { Banner, Button, Card, Empty, Spinner } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { vlanLabel } from '../../components/vlanStyle';
 import { NetworkLegend, PortEditor, PortPanel, PortTable, type ViewPort } from './portParts';
 
@@ -124,9 +125,9 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
         <Banner
           role="status"
           actions={
-            <Button disabled={syncing} onClick={() => void carry()}>
+            <AdminButton disabled={syncing} onClick={() => void carry()}>
               {syncing && <Spinner />} Carry Them Now
-            </Button>
+            </AdminButton>
           }
         >
           {device.name} does not carry all of this router's networks yet. It does after the next change, or now.

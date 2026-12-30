@@ -60,6 +60,7 @@ import {
   Tabs,
   ToggleRow,
 } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { ConnectionsTable } from './ConnectionsTable';
 
 const DeviceWan = lazy(() => import('./DeviceWan').then((m) => ({ default: m.DeviceWan })));
@@ -224,7 +225,7 @@ function Reconnect({ c }: { c: Client }) {
       <p class="text-muted">
         {state.done ? 'Disconnected. The device should rejoin within a few seconds.' : 'Disconnect the device so it joins again.'}
       </p>
-      <Button onClick={() => setConfirming(true)}>Reconnect</Button>
+      <AdminButton onClick={() => setConfirming(true)}>Reconnect</AdminButton>
       {confirming && (
         <Modal
           title={`Reconnect ${displayName(c)}?`}
@@ -280,9 +281,9 @@ function Wake({ c }: { c: Client }) {
       <p class={state.error ? 'text-bad' : 'text-muted'} role={state.error ? 'alert' : undefined}>
         {state.error ?? (state.done ? 'Wake-up sent. A sleeping device takes a moment to come online.' : 'Turn on a sleeping or switched-off device that supports Wake-on-LAN.')}
       </p>
-      <Button onClick={run} disabled={!device || state.busy}>
+      <AdminButton onClick={run} disabled={!device || state.busy}>
         Wake
-      </Button>
+      </AdminButton>
     </div>
   );
 }

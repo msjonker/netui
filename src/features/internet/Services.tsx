@@ -25,6 +25,7 @@ import { useDraft } from '../../lib/useDraft';
 import { Drawer, Modal } from '../../components/overlay';
 import { IconGlobe, IconPlus, IconTrash } from '../../components/icons';
 import { Banner, Button, Card, Dot, Empty, Field, FormSection, Pill, Spinner, ToggleRow } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { PLAN, Secret } from './Wan';
 import { HwOffloadWarning } from './OffloadWarning';
 import { SaveRow } from '../../components/SaveRow';
@@ -209,9 +210,9 @@ export function UpnpCard({ cfg }: { cfg: UciConfig }) {
                       <td class="text-muted">{r.descr || '—'}</td>
                       <td class="text-muted">{expires(r.expires)}</td>
                       <td class="text-right">
-                        <Button variant="ghost" aria-label={`Remove mapping ${r.proto} ${r.extport}`} onClick={() => setRemove(r)}>
+                        <AdminButton variant="ghost" aria-label={`Remove mapping ${r.proto} ${r.extport}`} onClick={() => setRemove(r)}>
                           <IconTrash size={14} />
-                        </Button>
+                        </AdminButton>
                       </td>
                     </tr>
                   ))}

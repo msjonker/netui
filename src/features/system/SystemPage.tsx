@@ -24,6 +24,7 @@ import { FirmwarePanel } from '../../components/FirmwarePanel';
 import { AgentsFirst } from './AgentsFirst';
 import { IconPower } from '../../components/icons';
 import { Banner, Button, Card, Detail, Field, LoadError, Meter, Page, Spinner, ToggleRow } from '../../components/ui';
+import { AdminButton } from '../../components/AdminButton';
 import { rebootAndWait, rebootDeps, waitForRestart, type RebootPhase } from './reboot';
 import { BusyOverlay, PHASE_TEXT } from './BusyOverlay';
 import { BackupCard } from './Backup';
@@ -300,9 +301,9 @@ function Restart() {
           <div>Restart router</div>
           <div class="text-xs text-muted">All networks and WiFi go down for a minute or two.</div>
         </div>
-        <Button variant="danger" onClick={() => setAsking(true)}>
+        <AdminButton variant="danger" onClick={() => setAsking(true)}>
           <IconPower size={14} /> Restart
-        </Button>
+        </AdminButton>
       </div>
       {error && (
         <div class="mt-3">
