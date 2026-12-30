@@ -46,7 +46,7 @@
 
 'use strict';
 
-import { readfile, writefile, mkdir, unlink, access, popen, lsdir, chmod } from 'fs';
+import { readfile, writefile, mkdir, unlink, rename, access, popen, lsdir, chmod } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
@@ -85,17 +85,28 @@ function sh(cmd) {
 	return trim(out);
 }
 
-function adopted() {
-	const raw = readfile(STATE);
-	return raw ? json(raw) : null;
+// A file of ours, or null: also where a power cut left half of one.
+function read_json(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
 }
 
-// The state holds the key: root only.
+const adopted = () => read_json(STATE);
+
+// The state holds the key: root only, and replaced in one step (losing it
+// would leave the access point without its gateway).
 function save_state(state) {
 	mkdir('/etc/netui-agent', 0700);
-	writefile(STATE, '');
-	chmod(STATE, 0600);
-	writefile(STATE, sprintf('%J\n', state));
+	const tmp = `${STATE}.new`, text = sprintf('%J\n', state);
+	unlink(tmp);
+	writefile(tmp, '');
+	chmod(tmp, 0600);
+	if (writefile(tmp, text) !== length(text) || !rename(tmp, STATE))
+		unlink(tmp);
 }
 
 const KEY = /^[A-Za-z0-9]{32,64}$/;
@@ -171,7 +182,7 @@ const CERT_NAMES = 2;
 // and uhttpd restarts to use it; false when it already did; null on failure.
 function cert_for(files, ips) {
 	const want = join(' ', sort([...ips]));
-	const state = json(readfile(CERT_STATE) ?? 'null');
+	const state = read_json(CERT_STATE);
 	if (state?.ips == want && state?.names == CERT_NAMES && access(files.cert))
 		return false;
 	const crt = files.cert + '.new', key = files.key + '.new';
@@ -221,6 +232,15 @@ function password_hash(password) {
 	catch (e) {}
 	const hash = crypt?.hash(password) ?? sh(`uhttpd -m ${shellquote(password)}`);
 	return match(hash, /^\$/) ? hash : null;
+}
+
+// passwd reads it twice from stdin: on a command line any process could see it.
+function set_root_password(password) {
+	const p = popen('/bin/busybox passwd root >/dev/null 2>&1', 'w');
+	if (!p)
+		return false;
+	p.write(`${password}\n${password}\n`);
+	return p.close() == 0;
 }
 
 // The gateway's rpcd login, holding only `group` (and replacing any it had).
@@ -339,8 +359,7 @@ const methods = {
 			// And the SSH key of a gateway from before: this one sends its own.
 			system(`${GATEWAY_KEY} remove >/dev/null 2>&1`);
 
-			if (length(a.root_password) &&
-			    system(`(echo ${shellquote(a.root_password)}; sleep 1; echo ${shellquote(a.root_password)}) | /bin/busybox passwd root >/dev/null 2>&1`) != 0)
+			if (length(a.root_password) && !set_root_password(a.root_password))
 				return { error: 'could not set the root password' };
 
 			const state = { gateway: a.gateway, username: a.username, at: time() };

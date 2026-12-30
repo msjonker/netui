@@ -93,6 +93,19 @@ describe('Devices', () => {
     expect(await within(dialog).findByText('Wrong root password for that device.')).toBeTruthy();
   });
 
+  it('asks before it sends the passwords to one without HTTPS', async () => {
+    seedDevices(router, { pending: [recorded.pending], noHttps: true });
+    renderApp('#/devices');
+    fireEvent.click(within(await screen.findByRole('table', { name: 'Ready to adopt' })).getByRole('button', { name: 'Adopt' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Adopt' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/does not answer over HTTPS.*unencrypted/);
+    expect(calls('adopt').map((a) => a!.insecure)).toEqual([undefined]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Adopt Without Encryption' }));
+    await waitFor(() => expect(calls('adopt').map((a) => a!.insecure)).toEqual([undefined, true]));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Ready to adopt' })).toBeNull());
+  });
+
   it('copies WiFi, shows the SSH password and forgets a device from its drawer', async () => {
     seedDevices(router, { managed: [recorded.device] });
     renderApp(`#/devices/${recorded.device.mac}`);

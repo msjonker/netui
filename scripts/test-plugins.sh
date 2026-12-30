@@ -19,8 +19,8 @@ for image in "${IMAGES[@]}"; do
 	# A second container plays an access point for the gateway's relay
 	# (test/plugins/relay.uc); NETUI_AP_IMAGE gives it another release.
 	shared=$(docker volume create)
-	ap=$(docker run -d -v "$REPO:/src:ro" -v "$shared:/shared" "${NETUI_AP_IMAGE:-$image}" sh /src/test/plugins/ap.sh /src)
-	docker run --rm -v "$REPO:/src:ro" -v "$shared:/shared" "$image" sh /src/test/plugins/run.sh /src || status=1
+	ap=$(docker run -d --cap-add NET_ADMIN -v "$REPO:/src:ro" -v "$shared:/shared" "${NETUI_AP_IMAGE:-$image}" sh /src/test/plugins/ap.sh /src)
+	docker run --rm --cap-add NET_ADMIN -v "$REPO:/src:ro" -v "$shared:/shared" "$image" sh /src/test/plugins/run.sh /src || status=1
 	docker rm -f "$ap" >/dev/null
 	docker volume rm "$shared" >/dev/null
 	echo

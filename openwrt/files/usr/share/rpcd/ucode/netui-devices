@@ -72,17 +72,34 @@ function sh(cmd) {
 	return trim(out ?? '');
 }
 
+// Replace a file with credentials in one step, readable by root only: a power
+// cut or a full disk on the way leaves the one from before.
+function save_private(path, text) {
+	const tmp = `${path}.new`;
+	unlink(tmp);
+	writefile(tmp, '');
+	chmod(tmp, 0600);
+	if (writefile(tmp, text) === length(text) && rename(tmp, path))
+		return true;
+	unlink(tmp);
+	return false;
+}
+
 function load_registry() {
-	return json(readfile(REGISTRY) ?? '{"devices":{}}');
+	try {
+		return json(readfile(REGISTRY) ?? '{"devices":{}}');
+	}
+	catch (e) {
+		// Damaged (written by an older netui as the power went): set aside,
+		// or every method here would fail until someone removes it.
+		rename(REGISTRY, `${REGISTRY}.damaged`);
+		return { devices: {} };
+	}
 }
 
 function save_registry(reg) {
 	mkdir('/etc/netui', 0700);
-	// Created private before the credentials go in.
-	if (!readfile(REGISTRY))
-		writefile(REGISTRY, '');
-	chmod(REGISTRY, 0600);
-	writefile(REGISTRY, sprintf('%.J\n', reg));
+	return save_private(REGISTRY, sprintf('%.J\n', reg));
 }
 
 // Where new devices wait for approval, the firewall script approves the
@@ -103,10 +120,7 @@ function sessions() {
 // device (see verified()). Anything else (an older format) counts as none.
 function save_sessions(s) {
 	mkdir(RUN, 0700);
-	if (!readfile(`${RUN}/sessions.json`))
-		writefile(`${RUN}/sessions.json`, '');
-	chmod(`${RUN}/sessions.json`, 0600);
-	writefile(`${RUN}/sessions.json`, sprintf('%J', s));
+	save_private(`${RUN}/sessions.json`, sprintf('%J', s));
 }
 
 // Whatever answers on port 80 may not be rpcd: a bad reply is no reply.
@@ -125,9 +139,14 @@ function random_secret(n) {
 
 const IPV4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/;
 
+// A device's MAC as it goes into file names. It is what the device said at
+// adoption: only its hex digits, least of all in a path that is removed.
+const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+const mac_hex = (dev) => replace(lc(dev.mac ?? ''), /[^0-9a-f]/g, '');
+
 // Pinned HTTPS certificates of access points, by MAC.
 const CERTS = '/etc/netui/certs';
-const pin_of = (dev) => `${CERTS}/${replace(dev.mac, /:/g, '')}.der`;
+const pin_of = (dev) => `${CERTS}/${mac_hex(dev)}.der`;
 
 // A shell function: `bounded <seconds> <command...>` runs the command and
 // kills it after that long. uclient-fetch's -T misses a stall over HTTPS: on
@@ -504,9 +523,6 @@ const DOWNLOADS = 'https://msjonker.github.io/netui/download';
 // The access point's SSH host keys ("<type> <key>" lines): the ones it named
 // over the relay (send_ssh_key), else the one it showed at the first update.
 // Updates sign in only to a device that has one of them.
-// (The MAC is what the device said at adoption: only its hex digits go into a
-// path, least of all one that is removed.)
-const mac_hex = (dev) => replace(lc(dev.mac ?? ''), /[^0-9a-f]/g, '');
 const hostkey_of = (dev) => `/etc/netui/hostkeys/${mac_hex(dev)}`;
 const update_dir = (dev) => `${UPDATES}/${mac_hex(dev)}`;
 
@@ -1265,6 +1281,9 @@ function sync_wifi(dev) {
 	// out on such an AP, which also removes it there. An agent without
 	// netui.packages (before 0.3) cannot say, and gets it as before.
 	const pk = relay(dev, 'netui.packages', 'status');
+	// No answer at all (an older agent does answer, with an error): not now.
+	if (pk.error && pk.code == null)
+		return { error: pk.error };
 	const basic_wifi = pk.status == 0 && pk.data?.addons?.mesh?.installed === false;
 
 	// Networks the AP carries (netui_<network>, from the UI's network sync).
@@ -1273,9 +1292,16 @@ function sync_wifi(dev) {
 	const skipped = [];
 	let copied = 0;
 
-	let changes = 0;
+	let changes = 0, failed;
 	const keep = {};
-	const set = (section, values) => { relay(dev, 'uci', 'set', { config: 'wireless', section, values }); changes++; };
+	// One change; the first that fails calls the whole sync off (below).
+	const write = (method, args) => {
+		const r = relay(dev, 'uci', method, args);
+		if (r.status !== 0)
+			failed ??= r.error ?? `uci ${method} failed (${r.status})`;
+		changes++;
+	};
+	const set = (section, values) => write('set', { config: 'wireless', section, values });
 	// Settings per radio this sync uses, applied once after all networks.
 	const radio_values = {};
 
@@ -1299,18 +1325,14 @@ function sync_wifi(dev) {
 		for (let k, v in w.values)
 			if (substr(k, 0, 1) != '.' && index(SKIP_OPTIONS, k) < 0 && !(basic_wifi && k == 'bss_transition'))
 				values[k] = v;
-		if (!ap[name]) {
-			relay(dev, 'uci', 'add', { config: 'wireless', type: 'wifi-iface', name, values });
-			changes++;
-		}
+		if (!ap[name])
+			write('add', { config: 'wireless', type: 'wifi-iface', name, values });
 		else {
 			set(name, values);
 			// Options switched off on the gateway are removed there, so remove them here too.
 			const gone = filter(keys(ap[name]), (k) => substr(k, 0, 1) != '.' && !exists(values, k));
-			if (length(gone)) {
-				relay(dev, 'uci', 'delete', { config: 'wireless', section: name, options: gone });
-				changes++;
-			}
+			if (length(gone))
+				write('delete', { config: 'wireless', section: name, options: gone });
 		}
 		const rv = (radio_values[radio] ??= { disabled: '0' });
 		if (w.country)
@@ -1341,10 +1363,8 @@ function sync_wifi(dev) {
 				set(name, { disabled: '1' });
 	}
 	for (let name, s in ap)
-		if (s['.type'] == 'wifi-iface' && match(name, /^netui_/) && !keep[name]) {
-			relay(dev, 'uci', 'delete', { config: 'wireless', section: name });
-			changes++;
-		}
+		if (s['.type'] == 'wifi-iface' && match(name, /^netui_/) && !keep[name])
+			write('delete', { config: 'wireless', section: name });
 
 	// The device's name doubles as its hostname (DHCP leases, logs).
 	const host = hostname_for(dev.name);
@@ -1352,10 +1372,17 @@ function sync_wifi(dev) {
 	if (sys.status == 0)
 		for (let name, s in sys.data.values)
 			if (s['.type'] == 'system' && s.hostname != host) {
-				relay(dev, 'uci', 'set', { config: 'system', section: name, values: { hostname: host } });
-				changes++;
+				write('set', { config: 'system', section: name, values: { hostname: host } });
 				break;
 			}
+
+	// Half of it applied could leave the access point without WiFi, and would
+	// be reported as done: nothing then, and the UI tries again.
+	if (failed) {
+		for (let config in ['wireless', 'system'])
+			relay(dev, 'uci', 'revert', { config });
+		return { error: failed };
+	}
 
 	changes += sync_stp(dev);
 	changes += sync_steering(dev);
@@ -1478,8 +1505,11 @@ const methods = {
 	// monitor: watch it without changing anything on it (netui.agent
 	// adopt_monitor); https: false keeps its own web certificate, and the
 	// gateway then talks to it over plain HTTP after it proves who it is.
+	// insecure: adopt one that does not answer over HTTPS too, which sends its
+	// root password and the new credentials unencrypted. Never without asking:
+	// anyone on the way can keep HTTPS from answering, and listen.
 	adopt: {
-		args: { ip: 'ip', password: 'password', name: 'name', monitor: false, https: true },
+		args: { ip: 'ip', password: 'password', name: 'name', monitor: false, https: true, insecure: false },
 		call: function(request) {
 			const a = request.args;
 			if (!match(a.ip, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/))
@@ -1489,6 +1519,8 @@ const methods = {
 			let tls = true;
 			let root = ubus_at(a.ip, NULL_SID, 'session', 'login', { username: 'root', password: a.password ?? '' }, 6, true);
 			if (root.error == 'unreachable') {
+				if (!a.insecure)
+					return { error: 'it does not answer over HTTPS' };
 				tls = false;
 				root = ubus_at(a.ip, NULL_SID, 'session', 'login', { username: 'root', password: a.password ?? '' });
 			}
@@ -1500,10 +1532,15 @@ const methods = {
 			const info = ubus_at(a.ip, sid, 'netui.agent', 'info', {}, 6, tls);
 			if (info.status != 0)
 				return { error: 'netui-agent is not installed on that device' };
+			const mac = lc(info.data?.mac ?? '');
+			if (!match(mac, MAC)) {
+				ubus_at(a.ip, sid, 'session', 'destroy', {}, 3, tls);
+				return { error: 'that device did not say which MAC address it has' };
+			}
 			// One this router manages already, with netui-agent being updated on
 			// it: the job would sign in with the SSH key made for this adoption,
 			// and leave the one from before on it.
-			const before = load_registry().devices[info.data?.mac ?? ''];
+			const before = load_registry().devices[mac];
 			if (before && length(mac_hex(before)) == 12 && update_of(before)?.state == 'running') {
 				ubus_at(a.ip, sid, 'session', 'destroy', {}, 3, tls);
 				return { error: 'netui-agent is being updated on it: adopt it when that is done' };
@@ -1512,7 +1549,7 @@ const methods = {
 			const me = trim(readfile('/sys/class/net/br-lan/address') ?? '');
 			const monitor = !!a.monitor;
 			const dev = {
-				mac: info.data.mac,
+				mac,
 				name: length(a.name) ? a.name : info.data.hostname,
 				model: info.data.model,
 				board_name: info.data.board_name,

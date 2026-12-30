@@ -14,6 +14,7 @@ sed -e 's/@VERSION@/0.0.0-test/' "$SRC"/openwrt/agent/files/usr/share/rpcd/ucode
 cp "$SRC"/openwrt/agent/files/usr/share/rpcd/acl.d/netui-agent.json /usr/share/rpcd/acl.d/
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
 cp "$SRC"/openwrt/files/usr/share/ucode/netui/* /usr/share/ucode/netui/
+chmod +x /usr/libexec/netui-agent/*
 
 # No procd here: a stand-in for uhttpd's init script, which netui-agent calls
 # after making a certificate. HTTPS once there is one, as on a router.
@@ -161,6 +162,16 @@ while :; do
 			# Adopted again (after the gateway forgot it and released its login).
 			adopted) adopted ;;
 			held) held >/shared/held ;;
+			# A LAN bridge, whose MAC is the one it is adopted under; WiFi of
+			# its own; and HTTPS gone (as where its package is not installed).
+			lan) ip link add br-lan type bridge; ip link set br-lan address 02:4e:55:00:00:03 ;;
+			nolan) ip link del br-lan ;;
+			wifi) printf "config wifi-device 'radio0'\n\toption type 'mac80211'\n\toption band '2g'\n\toption channel '6'\n\toption disabled '1'\n" >/etc/config/wireless ;;
+			nohttps) rm -f /etc/uhttpd.crt /etc/uhttpd.key /etc/netui-agent/cert.json; /etc/init.d/uhttpd restart ;;
+			# The gateway's login may read but not write (an access point whose
+			# flash is full answers the same way: with an error).
+			noset) cp /usr/share/rpcd/acl.d/netui-agent.json /tmp/acl.json; sed -i '/"set",$/d' /usr/share/rpcd/acl.d/netui-agent.json; kill -HUP "$(pidof rpcd)"; sleep 2 ;;
+			set) cp /tmp/acl.json /usr/share/rpcd/acl.d/netui-agent.json; kill -HUP "$(pidof rpcd)"; sleep 2 ;;
 			# Something else on the LAN answers here, on plain HTTP and without
 			# end: as fast as it can, or a byte at a time. And back to normal.
 			flood | drip)

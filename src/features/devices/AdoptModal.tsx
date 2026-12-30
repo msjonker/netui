@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { adoptDevice } from '../../api/devices';
+import { adoptDevice, NO_HTTPS } from '../../api/devices';
 import { deviceKeys } from '../../api/queries';
 import type { ManagedDevice, PendingDevice } from '../../api/types';
 import { AGENT_RESTORE, agentAtLeast, firmwareVersion, suggestedName } from '../../model/devices';
@@ -28,11 +28,14 @@ export function AdoptModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Asked for only once the device turned out not to answer over HTTPS.
+  const noHttps = error === NO_HTTPS;
+
   const adopt = async () => {
     setBusy(true);
     setError(null);
     try {
-      const d = await adoptDevice(device.ip, password, name.trim(), { monitor, https });
+      const d = await adoptDevice(device.ip, password, name.trim(), { monitor, https, insecure: noHttps });
       await qc.invalidateQueries({ queryKey: deviceKeys.list });
       await qc.invalidateQueries({ queryKey: deviceKeys.pending });
       onAdopted(d);
@@ -52,8 +55,9 @@ export function AdoptModal({
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void adopt()} disabled={busy || !name.trim() || (monitor && !!device.adopted)}>
+          <Button variant={noHttps ? 'danger' : 'primary'} onClick={() => void adopt()} disabled={busy || !name.trim() || (monitor && !!device.adopted)}>
             {busy ? <Spinner /> : null} {monitor ? 'Monitor' : 'Adopt'}
+            {noHttps && ' Without Encryption'}
           </Button>
         </>
       }
@@ -137,7 +141,11 @@ export function AdoptModal({
         </p>
         {error && (
           <Banner tone="bad" role="alert">
-            {error === 'wrong root password' ? 'Wrong root password for that device.' : error}
+            {error === 'wrong root password'
+              ? 'Wrong root password for that device.'
+              : noHttps
+                ? 'It does not answer over HTTPS. Its root password and this router’s login for it would cross your network unencrypted. Try again, turn HTTPS on there, or adopt it anyway if you trust every device in between.'
+                : error}
           </Banner>
         )}
       </div>

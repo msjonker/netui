@@ -49,6 +49,8 @@ export const recorded = {
 interface State {
   managed: ManagedDevice[];
   pending: PendingDevice[];
+  /** The one waiting has no HTTPS. */
+  noHttps?: boolean;
   /** The AP also runs the mesh backhaul (phy1-mesh0), as recorded with the cable in. */
   mesh?: boolean;
   /** Stations associated to the AP's 5 GHz WiFi (phy1-ap0); none were recorded on the bench. */
@@ -148,6 +150,7 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
       if (args.password === 'wrong') return structuredClone(wrongPassword);
       const p = s.pending.find((d) => d.ip === args.ip);
       if (!p) return { error: 'unreachable' };
+      if (s.noHttps && args.insecure !== true) return { error: 'it does not answer over HTTPS' };
       s.pending = s.pending.filter((d) => d !== p);
       const device: ManagedDevice = { ...recorded.device, mac: p.mac, ip: p.ip, name: (args.name as string) || p.model || 'AP' };
       if (args.monitor === true) Object.assign(device, { monitor: true, secure: args.https !== false });

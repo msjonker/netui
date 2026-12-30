@@ -16,12 +16,15 @@ dir=/etc/netui-agent/before
 
 cp -p "$dir"/config/* /etc/config/ || exit 1
 
-# root's password: its line in /etc/shadow, written in place (keeps the file's mode).
+# root's password: its line in /etc/shadow, replaced in one step (a half-written
+# file would leave no way to sign in). `cp -p` keeps the file's mode.
 if [ -s "$dir/shadow-root" ]; then
 	line=$(cat "$dir/shadow-root")
 	awk -v line="$line" 'BEGIN { FS = ":" } $1 == "root" { print line; next } { print }' /etc/shadow >"$dir/shadow.new" &&
-		[ -s "$dir/shadow.new" ] && cat "$dir/shadow.new" >/etc/shadow
-	rm -f "$dir/shadow.new"
+		[ -s "$dir/shadow.new" ] && cp -p /etc/shadow /etc/shadow.netui &&
+		cat "$dir/shadow.new" >/etc/shadow.netui && cmp -s "$dir/shadow.new" /etc/shadow.netui &&
+		mv /etc/shadow.netui /etc/shadow
+	rm -f "$dir/shadow.new" /etc/shadow.netui
 fi
 
 # uhttpd's certificate: the one it had, else none, so uhttpd makes a fresh one

@@ -376,5 +376,60 @@ new_login();
 r = relayed();
 check(r.ok, 'which the relay reaches as before', r.error);
 
+// --- Adoption ----------------------------------------------------------------
+
+const REG = '/etc/netui/devices.json';
+const adopt = (args) => conn.call('netui.devices', 'adopt', { ip, name: 'Hall AP', password: 'ap-root-password', ...(args ?? {}) });
+const registered = () => json(readfile(REG) ?? '{}')?.devices?.[MAC];
+writefile(REG, '{"devices":{}}');
+// The gateway is known to its access points by its LAN's MAC.
+sh('ip link add br-lan type bridge; ip link set br-lan address 02:4e:55:00:00:fe');
+check(ap('nohttps'), '(the access point has no HTTPS)');
+r = adopt();
+check(r?.error == 'it does not answer over HTTPS', 'a root password is not sent unencrypted without asking', sprintf('%J', r));
+r = adopt({ insecure: true });
+check(match(r?.error ?? '', /did not say which MAC/), 'one that names no MAC address is not adopted', sprintf('%J', r));
+check(ap('lan') && ap('replaced'), '(it has a LAN and HTTPS)');
+r = adopt();
+check(r?.device?.mac == MAC && r.device.name == 'Hall AP', 'over HTTPS it is adopted', sprintf('%J', r));
+const password = registered()?.root_password;
+check(length(password) >= 16 && match(sh(`ls -l ${REG}`), /^-rw------- /) && !length(sh(`ls ${REG}.new 2>/dev/null`)),
+	'and kept with its new root password, for root only', sh(`ls -l ${REG}*`));
+check(adopt()?.error == 'wrong root password', 'the root password it had is no longer its own');
+check(adopt({ password })?.device?.mac == MAC, 'the new one is');
+
+// WiFi copied to it: all of it or nothing.
+check(ap('wifi'), '(it has a radio)');
+writefile('/etc/config/wireless', "config wifi-device 'radio0'\n\toption type 'mac80211'\n\toption band '2g'\n" +
+	"config wifi-iface 'home'\n\toption device 'radio0'\n\toption mode 'ap'\n\toption network 'lan'\n\toption ssid 'Home'\n\toption encryption 'psk2'\n\toption key 'correct horse'\n");
+const network_was = readfile('/etc/config/network');
+writefile('/etc/config/network', "config device\n\toption name 'br-lan'\n\toption type 'bridge'\nconfig interface 'lan'\n\toption device 'br-lan'\n\toption proto 'static'\n");
+const sync = () => conn.call('netui.devices', 'sync', { mac: MAC })?.devices?.[MAC];
+const ap_uci = (method) => conn.call('netui.devices', 'call', { mac: MAC, object: 'uci', method, args: { config: 'wireless' } })?.data;
+check(ap('noset'), '(it refuses one kind of change)');
+new_login();
+r = sync();
+check(length(r?.error) && !r?.result, 'a sync that could not write everything says so', sprintf('%J', r));
+let w = ap_uci('get')?.values;
+check(w?.radio0?.disabled == '1' && !w?.netui_home && !length(ap_uci('changes')?.changes), 'and leaves the access point as it was', sprintf('%J', w));
+check(ap('set'), '(and takes them all again)');
+new_login();
+r = sync();
+w = ap_uci('get')?.values;
+check(r?.result === true && r.networks == 1 && w?.netui_home?.ssid == 'Home' && w?.radio0?.disabled == '0', 'the next one brings the WiFi', sprintf('%J %J', r, w));
+unlink('/etc/config/wireless');
+network_was == null ? unlink('/etc/config/network') : writefile('/etc/config/network', network_was);
+
+// A registry half written when the power went (netui up to 0.8.0): not the
+// end of the Devices page.
+writefile(REG, '{"devices":{"02:4e');
+r = conn.call('netui.devices', 'list');
+check(type(r?.devices) == 'array' && !length(r.devices) && readfile(`${REG}.damaged`) == '{"devices":{"02:4e', 'a damaged list of devices is set aside', sprintf('%J', r));
+unlink(`${REG}.damaged`);
+sh('ip link del br-lan');
+check(ap('nolan') && ap('adopted'), '(as before)');
+sh('rm -rf /etc/netui/certs /var/run/netui/sessions.json /var/run/netui/found.json /etc/netui/hostkeys /etc/netui/ssh');
+registry();
+
 printf('\n%s\n', failed ? `${failed} failed` : 'all passed');
 exit(failed ? 1 : 0);
