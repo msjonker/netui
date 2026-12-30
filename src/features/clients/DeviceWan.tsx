@@ -5,7 +5,7 @@ import { useMemo } from 'preact/hooks';
 import { useUci } from '../../api/queries';
 import { getSession } from '../../api/ubus';
 import { useApply } from '../../api/useApply';
-import type { Client } from '../../model/clients';
+import { frameMac, type Client } from '../../model/clients';
 import { readMultiWan } from '../../model/multiwan';
 import { blocksIpv6, readWanChoice, v6RuleName, validateWanChoice, WAN_CHOICES, wanChoiceOps, wanRuleStale, type WanChoice } from '../../model/wanChoice';
 import { useDraft } from '../../lib/useDraft';
@@ -26,7 +26,7 @@ export function DeviceWan({ c, returnTo }: { c: Client; returnTo: string }) {
   const admin = !getSession()?.readOnly;
   const error = validateWanChoice(draft.choice, c);
   // A device sent to WAN2 before its IPv6 block existed: applying again adds it.
-  const noV6Block = !!firewall.data && blocksIpv6(current.choice) && !firewall.data[v6RuleName(c.mac)];
+  const noV6Block = !!firewall.data && blocksIpv6(current.choice) && !firewall.data[v6RuleName(frameMac(c))];
   const stale = wanRuleStale(current, c) || noV6Block;
 
   return (
@@ -52,7 +52,9 @@ export function DeviceWan({ c, returnTo }: { c: Client; returnTo: string }) {
       </div>
       {blocksIpv6(draft.choice) && (
         <p class="pb-2 text-xs text-muted">
-          IPv6 to the internet is off for this device (IPv6 only runs over WAN1), so all of its traffic uses WAN2.
+          {c.via
+            ? `Only its IPv4 uses WAN2. It is behind ${c.via.name}, so the router cannot tell its IPv6 from the other devices' there: turn IPv6 off on the device to keep all of it on WAN2.`
+            : 'IPv6 to the internet is off for this device (IPv6 only runs over WAN1), so all of its traffic uses WAN2.'}
         </p>
       )}
       {stale && (

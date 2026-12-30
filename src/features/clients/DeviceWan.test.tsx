@@ -4,6 +4,9 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
 import type { UciConfig, UciGet } from '../../api/types';
+import { REPEATER, REPEATER_WIFI, repeaterOverride, TABLET } from '../../../test/repeater';
+import { wireless } from '../../../test/wireless';
+import { v6RuleName } from '../../model/wanRules';
 import mwan3Recorded from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
@@ -48,5 +51,34 @@ describe('a device’s internet connection (multi-WAN)', () => {
     const hosts = Object.values(router.configs.dhcp!).filter((s) => s['.type'] === 'host');
     expect(hosts).toContainEqual(expect.objectContaining({ mac: [UNNAMED], ip: '10.231.1.192' }));
     expect(router.configs.firewall!.netui_dev6_daa119000111).toMatchObject({ family: 'ipv6', src_mac: UNNAMED, target: 'REJECT' });
+  });
+
+  describe('with a repeater (issue #29)', () => {
+    const settingsOf = async (mac: string, known: RegExp) => {
+      resetRouter({ wireless: wireless() });
+      router.overrides.push(repeaterOverride);
+      withWan2();
+      renderApp(`#/clients/${mac}`);
+      const drawer = await screen.findByRole('complementary');
+      await vi.waitFor(() => expect(drawer.textContent).toMatch(known));
+      fireEvent.click(within(drawer).getByRole('tab', { name: 'Settings' }));
+      fireEvent.click(await within(drawer).findByRole('radio', { name: /WAN2 only/i }));
+      return drawer;
+    };
+
+    it('says that the IPv6 of a device behind one still uses WAN1', async () => {
+      const drawer = await settingsOf(TABLET, /only through extender/);
+      await vi.waitFor(() => expect(drawer.textContent).toMatch(/Only its IPv4 uses WAN2\. It is behind extender/));
+    });
+
+    it('keeps the repeater itself on WAN2 without asking to apply again', async () => {
+      const drawer = await settingsOf(REPEATER, /under its WiFi address/);
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Apply' }));
+      await applyReviewed();
+      expect(router.configs.firewall![v6RuleName(REPEATER_WIFI)]).toBeDefined();
+      // Nothing left to apply.
+      await vi.waitFor(() => expect((within(drawer).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true));
+      expect(drawer.textContent).not.toMatch(/Apply again/);
+    });
   });
 });
