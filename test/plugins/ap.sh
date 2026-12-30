@@ -161,6 +161,18 @@ while :; do
 			# Adopted again (after the gateway forgot it and released its login).
 			adopted) adopted ;;
 			held) held >/shared/held ;;
+			# Something else on the LAN answers here, on plain HTTP and without
+			# end: as fast as it can, or a byte at a time. And back to normal.
+			flood | drip)
+				kill "$(cat /var/run/uhttpd.pid)" 2>/dev/null
+				sleep 1
+				[ "$todo" = flood ] && body='cat /dev/zero' || body='while :; do printf " "; sleep 1; done'
+				printf '#!/bin/sh\nprintf "Status: 200 OK\\r\\nContent-Type: application/json\\r\\n\\r\\n"\n%s\n' "$body" >/www/ubus
+				chmod +x /www/ubus
+				uhttpd -f -h /www -x /ubus -t 300 -p 0.0.0.0:80 >/dev/null 2>&1 &
+				echo $! >/var/run/uhttpd.pid
+				;;
+			calm) rm -f /www/ubus; /etc/init.d/uhttpd restart ;;
 		esac
 		case "$todo" in legacy | stuck | replaced) /etc/init.d/uhttpd restart ;; esac
 		sleep 1

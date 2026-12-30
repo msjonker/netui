@@ -338,5 +338,43 @@ writefile('/etc/netui/downloads', `http://${ip}/none`);
 r = update();
 check(r.state == 'failed' && match(r.error, /could not download netui-agent from http/), 'a download site that does not answer is named', r.error ?? r.state);
 
+// --- A host that answers without end -----------------------------------------
+// Discovery asks every host on the LAN, and any of them can answer with
+// anything: neither a flood nor a trickle may fill the gateway's memory
+// (/var/run is RAM) or keep it from getting to the other hosts.
+
+writefile('/etc/netui/devices.json', '{"devices":{}}');
+writefile('/tmp/dhcp.leases', sprintf('%d 02:4e:55:00:00:03 %s odd-host *\n', time() + 3600, ip));
+// A sweep of it: how long it took, and the most it kept in RUN (KiB).
+function sweep() {
+	conn.call('netui.devices', 'discover', { rescan: true });
+	let most = 0, s = 0;
+	for (; s < 60 && conn.call('netui.devices', 'discover')?.scanning; s++) {
+		most = max(most, +split(sh('du -sk /var/run/netui'), '\t')[0]);
+		sh('sleep 1');
+	}
+	return { s, most };
+}
+check(ap('flood'), '(a host on the LAN answers without end)');
+let sw = sweep();
+check(sw.s < 25 && sw.most < 1024, 'discovery cuts off an answer without end', `${sw.s} s, at most ${sw.most} KiB kept`);
+// The same from the address an access point had: what rpcd itself reads.
+const peak = () => +match(readfile(`/proc/${sh('pidof rpcd')}/status`), /VmHWM:[^0-9]*([0-9]+)/)[1];
+registry();
+new_login();
+const held = peak();
+const t0 = time();
+r = relayed();
+check(!r.ok && time() - t0 < 30 && peak() - held < 20480, 'and so does the relay', `${r.error}, ${time() - t0} s, rpcd ${held} -> ${peak()} KiB at most`);
+writefile('/etc/netui/devices.json', '{"devices":{}}');
+check(ap('drip'), '(it answers a byte at a time)');
+sw = sweep();
+check(sw.s < 25, 'an answer that trickles in does not hold up discovery', `${sw.s} s`);
+check(ap('calm'), '(and is an access point again)');
+registry();
+new_login();
+r = relayed();
+check(r.ok, 'which the relay reaches as before', r.error);
+
 printf('\n%s\n', failed ? `${failed} failed` : 'all passed');
 exit(failed ? 1 : 0);

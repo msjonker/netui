@@ -421,7 +421,7 @@ methods.firewall = {
 			const t = o?.table;
 			if (!t || OWN_TABLES[`${t.family} ${t.name}`] || !match(t.family, /^[a-z0-9]+$/) || !match(t.name, /^[A-Za-z0-9_.-]+$/))
 				continue;
-			const body = parse(sh(`nft -j list table ${t.family} '${t.name}' 2>/dev/null`))?.nftables ?? [];
+			const body = parse(sh(`nft -t -j list table ${t.family} '${t.name}' 2>/dev/null`))?.nftables ?? [];
 			const chains = {}, counts = {};
 			for (let x in body) {
 				if (x?.chain?.hook)

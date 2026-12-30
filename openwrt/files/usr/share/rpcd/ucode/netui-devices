@@ -161,6 +161,9 @@ function answer_of(x) {
 }
 
 // POST a JSON-RPC body to ip/ubus: { json } (the parsed reply) or { error }.
+// What answers there may send without end: the reply goes to a file cut off at
+// 4 MB (ulimit counts 512-byte blocks), which no real one comes near. (Not a
+// limited read from the pipe: in rpcd a signal can end that one early.)
 function post_at(ip, payload, timeout, tls) {
 	if (!match(ip ?? '', IPV4))
 		return { error: 'invalid address' };
@@ -172,9 +175,11 @@ function post_at(ip, payload, timeout, tls) {
 	const url = tls ? `https://${pinned ? host_in(tls, ip) : ip}/ubus` : `http://${ip}/ubus`;
 	const check = pinned ? `--ca-certificate=${shellquote(tls)} ` : tls ? '--no-check-certificate ' : '';
 	const t = timeout ?? 3;
-	const out = sh(`${BOUNDED}bounded ${t * 2 + 3} uclient-fetch -T ${t} -O - ${check}--header='Content-Type: application/json' --post-file=${body} ${shellquote(url)} 2>${body}.err`);
+	sh(`ulimit -c 0; ulimit -f 8192; ${BOUNDED}bounded ${t * 2 + 3} uclient-fetch -T ${t} -O ${body}.out ${check}--header='Content-Type: application/json' --post-file=${body} ${shellquote(url)} 2>${body}.err`);
+	const out = readfile(`${body}.out`) ?? '';
 	const err = readfile(`${body}.err`) ?? '';
 	unlink(body);
+	unlink(`${body}.out`);
 	unlink(`${body}.err`);
 	const r = parse(out);
 	if (r == null) {
@@ -365,13 +370,20 @@ const PROBE_WAVE = 16;
 // check would lose the request body. Such a host is asked over HTTPS, without
 // checking the certificate: info is public and carries nothing secret. Only on
 // status 5, so a dead or refusing address costs no second try.
-// The HTTPS try is bounded (see BOUNDED); the plain one costs no extra
-// processes, as many run at once.
-const PROBE_SH = BOUNDED + 'n=0; while read ip; do ' +
-	'(uclient-fetch -q -T 2 -O "$1/$ip.part" --header="Content-Type: application/json" --post-file="$1/body" "http://$ip/ubus" >/dev/null 2>&1; ' +
-	'[ $? -eq 5 ] && bounded 7 uclient-fetch -q -T 2 -O "$1/$ip.part" --no-check-certificate --header="Content-Type: application/json" --post-file="$1/body" "https://$ip/ubus" >/dev/null 2>&1; ' +
-	'mv "$1/$ip.part" "$1/$ip.out" 2>/dev/null || : >"$1/$ip.out") & ' +
-	`n=$((n + 1)); [ $((n % ${PROBE_WAVE})) -eq 0 ] && wait; done <"$1/ips"; wait`;
+// Any device on the LAN can answer, with anything: an answer is cut off at
+// 16 KB (ulimit counts 512-byte blocks; -T only limits how long it is silent),
+// or it could fill /var/run, which is RAM; and a wave ends after PROBE_WAVE_S,
+// so one that answers a byte at a time does not hold up the others. Both cost
+// no process per address, as many run at once.
+const PROBE_WAVE_S = 15;
+const PROBE_SH = BOUNDED + 'ulimit -c 0; ulimit -f 32; n=0; pids=; ' +
+	`wave() { (sleep ${PROBE_WAVE_S}; kill $pids) >/dev/null 2>&1 & w=$!; wait $pids; kill $w 2>/dev/null; pids=; }; ` +
+	'while read ip; do ' +
+	'(trap \'kill $c; : >"$1/$ip.out"; exit\' TERM; ' +
+	'uclient-fetch -q -T 2 -O "$1/$ip.part" --header="Content-Type: application/json" --post-file="$1/body" "http://$ip/ubus" >/dev/null 2>&1 & c=$!; ' +
+	'wait $c; [ $? -eq 5 ] && bounded 7 uclient-fetch -q -T 2 -O "$1/$ip.part" --no-check-certificate --header="Content-Type: application/json" --post-file="$1/body" "https://$ip/ubus" >/dev/null 2>&1; ' +
+	'mv "$1/$ip.part" "$1/$ip.out" 2>/dev/null || : >"$1/$ip.out") & pids="$pids $!"; ' +
+	`n=$((n + 1)); [ $((n % ${PROBE_WAVE})) -eq 0 ] && wave; done <"$1/ips"; [ -n "$pids" ] && wave`;
 
 // The shell command that probes `ips` (IPv4 only) into dir.
 function probe_cmd(dir, ips) {
