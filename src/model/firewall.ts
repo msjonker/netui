@@ -92,14 +92,16 @@ export interface BlockRule {
   name: string;
 }
 
+const NARROWS = ['proto', 'src_ip', 'src_port', 'dest_ip', 'dest_port', 'ipset', 'family', 'mark', 'limit', 'start_time', 'stop_time', 'start_date', 'stop_date', 'weekdays', 'monthdays'];
+
 export function normalizeBlockRules(fw: UciConfig): BlockRule[] {
   return sectionsOfType(fw, 'rule')
     .filter((s) => {
       const target = str(s.target);
       if (target !== 'REJECT' && target !== 'DROP') return false;
       if (list(s.src_mac).length === 0) return false;
-      // Rules narrowed by port, protocol or destination are policies, not blocks.
-      return !s.dest_port && !s.dest_ip && !s.proto && str(s.dest) === '*';
+      // Rules narrowed by port, protocol, destination, family or time are policies, not blocks.
+      return !NARROWS.some((k) => s[k] !== undefined) && str(s.dest) === '*';
     })
     .map((s) => ({
       section: s['.name'],

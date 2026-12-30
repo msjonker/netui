@@ -81,6 +81,15 @@ describe('normalizeBlockRules', () => {
     expect(normalizeBlockRules(fw)).toEqual([]);
   });
 
+  it('leaves out rules that block only at times, or only some traffic', () => {
+    const fw = fixtures.uci.firewall();
+    const [rule] = normalizeBlockRules(fw);
+    const with_ = (values: object) => normalizeBlockRules({ ...fw, [rule!.section]: { ...fw[rule!.section]!, ...values } });
+    expect(with_({})).toHaveLength(1);
+    for (const v of [{ start_time: '22:00:00', stop_time: '06:00:00' }, { weekdays: ['Sat', 'Sun'] }, { family: 'ipv6' }, { ipset: 'some' }, { src_ip: ['10.0.0.1'] }])
+      expect(with_(v), JSON.stringify(v)).toEqual([]);
+  });
+
   it('builds a block rule matching what it reads', () => {
     const v = blockRuleValues('da:a1:19:00:01:11', 'phone');
     expect(v).toEqual({
