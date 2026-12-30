@@ -159,10 +159,10 @@ want=$(awk -v f="netui-agent.$kind" '$2 == f { print $1 }' sums)
 have=$(sha256sum pkg | cut -d' ' -f1)
 [ -n "$want" ] && [ "$want" = "$have" ] || finish 1 checksum
 
-# opkg installs from its package lists what the package needs; they are gone
+# What the package newly needs comes from the package lists; they are gone
 # after a restart, so a second try fetches them.
 if [ "$kind" = apk ]; then
-	install='apk add --allow-untrusted $f'
+	install='apk add --allow-untrusted $f || { apk update && apk add --allow-untrusted $f; }'
 else
 	install='opkg install $f || { opkg update && opkg install $f; }'
 fi
