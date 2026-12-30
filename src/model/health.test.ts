@@ -250,6 +250,15 @@ describe('runChecks', () => {
     expect(find(i, 'wps:netui-test')!.fix!.ops).toEqual([{ op: 'unset', config: 'wireless', section: 'default_radio1', options: ['wps_pushbutton'] }]);
   });
 
+  it('leaves a WPA3 band of the same name alone when the other one goes to WPA2', () => {
+    const w = input().wireless!;
+    w.default_radio0!.encryption = 'psk-mixed';
+    w.default_radio1!.encryption = 'sae';
+    w.third = section('third', 'wifi-iface', { device: 'radio1', mode: 'ap', ssid: String(w.default_radio0!.ssid), encryption: 'psk2+tkip+ccmp', key: 'correct horse battery' });
+    const fix = find(input({ wireless: w }), 'wifi-weak:netui-test')!.fix!;
+    expect(fix.ops.map((o) => 'section' in o && o.section)).toEqual(['default_radio0', 'third']);
+  });
+
   it('skips networks on a radio that is off', () => {
     const w = input().wireless!;
     w.radio1!.disabled = '1';

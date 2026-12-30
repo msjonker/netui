@@ -357,6 +357,12 @@ function dmz(fw: UciConfig): Check {
 // ---------------------------------------------------------------------------
 // WiFi
 
+/** WEP, or WPA with TKIP. */
+function weakCipher(enc: string): boolean {
+  const [base, ...ciphers] = enc.split('+');
+  return /^wep|^psk$|^psk-mixed$/.test(base!) || ciphers.includes('tkip');
+}
+
 function wifiSecurity(wireless: UciConfig): Check[] {
   const open: Finding[] = [];
   const weak: Finding[] = [];
@@ -373,7 +379,7 @@ function wifiSecurity(wireless: UciConfig): Check[] {
     const ssid = str(s.ssid) ?? s['.name'];
     const enc = str(s.encryption) ?? 'none';
     const security = securityOf(enc);
-    const [base, ...ciphers] = enc.split('+');
+    const base = enc.split('+')[0]!;
     const sameSsid = sectionsOfType(wireless, 'wifi-iface').filter((x) => str(x.ssid) === str(s.ssid) && (str(x.mode) ?? 'ap') === 'ap');
     const key = ssid;
     if (wps.every((f) => f.id !== `wps:${key}`) && bool(s.wps_pushbutton, false)) {
@@ -400,8 +406,8 @@ function wifiSecurity(wireless: UciConfig): Check[] {
       });
       continue;
     }
-    if (base === 'wep-open' || base === 'wep-shared' || base === 'wep' || base === 'psk' || ciphers.includes('tkip') || base === 'psk-mixed') {
-      const wep = base!.startsWith('wep');
+    if (weakCipher(enc)) {
+      const wep = base.startsWith('wep');
       const psk2 = ['psk2', 'ccmp'].join('+');
       weak.push({
         id: `wifi-weak:${key}`,
@@ -412,7 +418,7 @@ function wifiSecurity(wireless: UciConfig): Check[] {
           : 'The original WPA and its TKIP cipher are broken and slow every device down to old speeds. WPA2 works with everything made in the last 15 years.',
         ...(wep
           ? { link: { href: '/settings/wifi', label: 'WiFi' } }
-          : { fix: { label: 'Use WPA2', ops: sameSsid.map((x) => ({ op: 'set' as const, config: 'wireless' as const, section: x['.name'], values: { encryption: psk2 } })) } }),
+          : { fix: { label: 'Use WPA2', ops: sameSsid.filter((x) => weakCipher(str(x.encryption) ?? 'none')).map((x) => ({ op: 'set' as const, config: 'wireless' as const, section: x['.name'], values: { encryption: psk2 } })) } }),
       });
     }
     const k = str(s.key) ?? '';
