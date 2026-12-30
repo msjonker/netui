@@ -529,6 +529,12 @@ function keepBool(before: UciSection | undefined, key: string, want: boolean): s
   return want ? '1' : '';
 }
 
+/** hostapd takes 8 to 63 bytes, and no radio starts with more: an accented letter is 2, an emoji 4. */
+export function wifiKeyFits(key: string): boolean {
+  const n = new TextEncoder().encode(key).length;
+  return n >= 8 && n <= 63;
+}
+
 export function validateWlan(
   d: WlanDraft,
   others: Wlan[],
@@ -539,7 +545,7 @@ export function validateWlan(
   if (others.some((w) => w.ssid === d.ssid)) return `A WiFi network named "${d.ssid}" already exists.`;
   if (d.radios.length === 0) return 'Select at least one band.';
   if (needsKey(d.security)) {
-    if (d.key.length < 8 || d.key.length > 63) return 'Password must be 8 to 63 characters.';
+    if (!wifiKeyFits(d.key)) return 'Password must be 8 to 63 characters.';
   }
   const sixG = ctx.radios?.some((r) => r.band === '6g' && d.radios.includes(r.section));
   if (sixG && d.security !== 'sae' && d.security !== 'owe') return '6 GHz requires WPA3 or Enhanced Open.';

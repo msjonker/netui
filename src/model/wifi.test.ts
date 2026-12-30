@@ -121,6 +121,8 @@ describe('wifi helpers', () => {
     const d = wlanDraft(wlans[0]!);
     expect(validateWlan(d, [])).toBeNull();
     expect(validateWlan({ ...d, key: 'short' }, [])).toMatch(/8 to 63/);
+    // Bytes, not characters: with more no radio starts.
+    expect(validateWlan({ ...d, key: 'é'.repeat(32) }, [])).toMatch(/8 to 63/);
     expect(validateWlan(d, wlans.slice(0, 1))).toMatch(/already exists/);
     expect(validateWlan({ ...d, radios: [] }, [])).toMatch(/band/);
     expect(validateWlan({ ...d, ssid: 'x'.repeat(33) }, [])).toMatch(/32 bytes/);

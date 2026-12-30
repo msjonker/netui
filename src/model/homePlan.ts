@@ -22,7 +22,7 @@ import { policyMatrix, zoneOfNetwork } from './policy';
 import { canAddVlan, takenVids, type Switch } from './ports';
 import { discoveryFor, discoveryOps, sharesOf, type Share } from './sharing';
 import { createNetworksOps, validateNewNetwork, type NewNetworkDraft } from './vlans';
-import { newWlanDraft, wlanOps } from './wifi';
+import { newWlanDraft, wifiKeyFits, wlanOps } from './wifi';
 
 export type GroupKey = 'guests' | 'smart' | 'cameras' | 'work';
 /** 'stay': leave the device on the network it is on. */
@@ -266,7 +266,7 @@ export function planHome(p: HomePlanInput): HomePlan {
   const wifiNames = new Set(p.ssids ?? []);
   for (const k of p.create) {
     const key = p.keys[k] ?? '';
-    if (p.radios.length && (key.length < 8 || key.length > 63)) return { ok: false, error: `The ${GROUPS[k].label} WiFi password needs 8 to 63 characters.` };
+    if (p.radios.length && !wifiKeyFits(key)) return { ok: false, error: `The ${GROUPS[k].label} WiFi password needs 8 to 63 characters.` };
     if (p.network[GROUPS[k].name] || zoneOfNetwork(p.firewall, GROUPS[k].name)) return { ok: false, error: `A network called ${GROUPS[k].name} is already there.` };
     const ssid = groupSsid(p.ssidBase, GROUPS[k].label);
     if (p.radios.length && wifiNames.has(ssid)) return { ok: false, error: `A WiFi called "${ssid}" is already there. Change what the WiFi names start with.` };

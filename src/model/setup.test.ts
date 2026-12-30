@@ -39,6 +39,19 @@ describe('first-run setup', () => {
     expect(isFreshWifi(after)).toBe(false);
   });
 
+  it('gives a 6 GHz radio WPA3 only, which is all the band allows', () => {
+    const w = freshWifi();
+    w.radio1!.band = '6g';
+    const enc = setupWifiOps({ ssid: 'Home', password: 'correct horse', country: 'US' }, w).flatMap((o) => (o.op === 'set' && o.values.encryption ? [[o.section, o.values.encryption]] : []));
+    expect(enc).toEqual([['default_radio0', 'sae-mixed'], ['default_radio1', 'sae']]);
+  });
+
+  it('counts a password the way WiFi does, in bytes', () => {
+    const e = (password: string) => validateSetupWifi({ ssid: 'Home', password, country: 'US' }).password;
+    expect(e('é'.repeat(31))).toBeUndefined();
+    expect(e('é'.repeat(32))).toMatch(/8 to 63/);
+  });
+
   it('checks the WiFi and the router password', () => {
     expect(validateSetupWifi({ ssid: '', password: 'short', country: '' })).toEqual({
       ssid: 'Give your WiFi a name.',

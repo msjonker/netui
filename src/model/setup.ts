@@ -8,7 +8,7 @@
 import type { UciConfig, UciValue } from '../api/types';
 import { bool, sectionsOfType, str, type UciOp } from '../api/uci';
 import type { Timezone } from './system';
-import { isPlaceholderIface } from './wifi';
+import { isPlaceholderIface, radioBand, wifiKeyFits } from './wifi';
 
 /** WiFi as a fresh install leaves it: networks named OpenWrt, open, disabled. */
 export function isFreshWifi(wireless: UciConfig): boolean {
@@ -37,14 +37,14 @@ export function validateSetupWifi(d: SetupWifi): Partial<Record<keyof SetupWifi,
   const len = new TextEncoder().encode(d.ssid).length;
   if (!d.ssid.trim()) e.ssid = 'Give your WiFi a name.';
   else if (len > 32) e.ssid = 'At most 32 bytes.';
-  if (d.password.length < 8 || d.password.length > 63) e.password = 'Use 8 to 63 characters.';
+  if (!wifiKeyFits(d.password)) e.password = 'Use 8 to 63 characters.';
   if (!/^[A-Z]{2}$/.test(d.country)) e.country = 'Choose your country.';
   return e;
 }
 
 /**
  * Every radio on with the country, every access point network named and
- * protected (WPA2/WPA3, so older devices still connect).
+ * protected (WPA2/WPA3, so older devices still connect; 6 GHz allows only WPA3).
  */
 export function setupWifiOps(d: SetupWifi, wireless: UciConfig): UciOp[] {
   const ops: UciOp[] = [];
@@ -55,7 +55,9 @@ export function setupWifiOps(d: SetupWifi, wireless: UciConfig): UciOp[] {
   }
   for (const s of sectionsOfType(wireless, 'wifi-iface')) {
     if ((str(s.mode) ?? 'ap') !== 'ap') continue;
-    const values: Record<string, UciValue> = { ssid: d.ssid.trim(), encryption: 'sae-mixed', key: d.password };
+    const radio = wireless[str(s.device) ?? ''];
+    const encryption = radio && radioBand(radio) === '6g' ? 'sae' : 'sae-mixed';
+    const values: Record<string, UciValue> = { ssid: d.ssid.trim(), encryption, key: d.password };
     ops.push({ op: 'set', config: 'wireless', section: s['.name'], values });
     if (s.disabled !== undefined)
       ops.push({ op: 'unset', config: 'wireless', section: s['.name'], options: ['disabled'] });
