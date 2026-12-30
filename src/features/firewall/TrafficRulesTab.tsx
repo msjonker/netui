@@ -5,12 +5,14 @@ import { list, str } from '../../api/uci';
 import { useApply } from '../../api/useApply';
 import { displayName, frameMac, type Client } from '../../model/clients';
 import { networkLabel, type Subnet } from '../../model/network';
+import { copyOps, coveredWays } from '../../model/internetRules';
 import { zoneList } from '../../model/policy';
 import {
   DAYS,
   newTrafficRule,
   normalizeTrafficRules,
   scheduleLabel,
+  removeTrafficRuleOps,
   trafficRuleOps,
   validateTrafficRule,
   type TrafficRule,
@@ -23,6 +25,7 @@ import { Can } from '../../components/Reach';
 import { AddressHoldMark } from './AddressHold';
 import { movesShares } from '../../model/shareOrder';
 import { shareSentenceOf } from '../../model/sharing';
+import { AdminButton } from '../../components/AdminButton';
 import { Banner, Button, Card, Dot, Empty, Field, FormSection, Pill, Segmented, ToggleRow, cx } from '../../components/ui';
 import { zoneLabel } from './PolicyTab';
 import { LUCI_RULES, PLAN, protoLabel } from './shared';
@@ -362,7 +365,7 @@ function TrafficRuleForm({ rule, ctx, onClose }: { rule?: TrafficRule; ctx: Ctx;
                 variant="danger"
                 onClick={() => {
                   setConfirmDelete(false);
-                  void apply.start([{ op: 'delete', config: 'firewall', section: rule.section }], PLAN);
+                  void apply.start(removeTrafficRuleOps(rule.section, ctx), PLAN);
                 }}
               >
                 Remove
@@ -390,8 +393,18 @@ function holders(values: unknown, clients: Client[]): string {
     .join(', ');
 }
 
+/** The ways out a rule to the internet covers, where there are several: "WAN, VPN Service". */
+function Ways({ s, fw, network }: { s: UciSection; fw: UciConfig; network?: UciConfig }) {
+  const w = coveredWays(s, fw, network);
+  if (!w) return null;
+  const names = w.zones.map((z) => networkLabel(z.networks[0] ?? z.name)).join(', ');
+  return <span class={cx('block truncate text-xs', w.all ? 'text-muted' : 'text-warn')}>{w.all ? names : `${names} only`}</span>;
+}
+
 export function TrafficRulesTab(ctx: Ctx) {
   const { fw, subnets, clients, network, dhcp } = ctx;
+  const apply = useApply();
+  const uncovered = useMemo(() => (network ? copyOps(fw, network) : []), [fw, network]);
   const rules = useMemo(() => normalizeTrafficRules({ fw, subnets, network, clients, dhcp }), [fw, subnets, network, clients, dhcp]);
   // A share is described with today's names; its stored name is from when it was made.
   const share = useMemo(() => ({ fw, dhcp, subnets, clients }), [fw, dhcp, subnets, clients]);
@@ -406,6 +419,21 @@ export function TrafficRulesTab(ctx: Ctx) {
           <IconPlus size={14} /> Add Traffic Rule
         </Button>
       </div>
+      {uncovered.length > 0 && (
+        <div class="mb-3">
+          <Banner
+            tone="warn"
+            role="status"
+            actions={
+              <AdminButton disabled={apply.busy} onClick={() => void apply.start(uncovered, PLAN)}>
+                Cover Every Way Out
+              </AdminButton>
+            }
+          >
+            Traffic through the VPN service can get past your rules to the internet.
+          </Banner>
+        </div>
+      )}
       <Card flush>
         {rules.length === 0 ? (
           <Empty>No traffic rules. Zone policies decide what is allowed.</Empty>
@@ -450,6 +478,7 @@ export function TrafficRulesTab(ctx: Ctx) {
                       </td>
                       <td class="max-w-64">
                         <span class="block truncate">{l.dest}</span>
+                        {r.draft?.dest === 'internet' && <Ways s={r.raw} fw={fw} network={network} />}
                         {(r.draft?.dest === 'ip' || !r.draft) && holders(r.raw.dest_ip, clients) && (
                           <span class="block truncate text-xs text-muted">{holders(r.raw.dest_ip, clients)}</span>
                         )}

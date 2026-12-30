@@ -10,6 +10,7 @@ import type { InterfaceDump, UciConfig, UciSection } from '../api/types';
 import { HIDDEN_VALUE, bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import { inSubnet, isPrivateRange, parseCidr } from '../lib/ip';
 import { networkLabel } from './network';
+import { copyOps } from './internetRules';
 import { cellOps, policyMatrix, ROUTER, wanInputRules, zoneList } from './policy';
 import { readOffload } from './offload';
 import { hardwareBypasses } from './offloadBypasses';
@@ -339,6 +340,26 @@ function guestIsolation(fw: UciConfig, network?: UciConfig, ifaces?: InterfaceDu
   return { id: 'guest', label: 'Guest networks are kept apart', findings };
 }
 
+/** Traffic rules to the internet that miss a way out: set up before the VPN service, by an older netui, or changed in LuCI since. */
+function internetRules(fw: UciConfig, network?: UciConfig): Check {
+  const ops = network ? copyOps(fw, network) : [];
+  return {
+    id: 'internet-rules',
+    label: 'Traffic rules to the internet cover every way out',
+    findings: ops.length
+      ? [
+          {
+            id: 'internet-rules',
+            severity: 'risk',
+            title: 'A traffic rule does not cover the VPN service',
+            detail: 'Rules to the internet apply to each way out by itself. What goes through the VPN passes a rule that names only the WAN, also where it should be blocked.',
+            fix: { label: 'Cover Every Way Out', ops },
+          },
+        ]
+      : [],
+  };
+}
+
 function dmz(fw: UciConfig): Check {
   const findings: Finding[] = [];
   const d = normalizeDmz(fw);
@@ -602,6 +623,7 @@ export function runChecks(input: HealthInput): Check[] {
     guestIsolation(fw, network, ifaces),
     upnp(input.upnpd),
     dmz(fw),
+    internetRules(fw, network),
     offload(fw, input.sqm),
     time(input.system, input.timeServices),
     ...(input.firmware ? [updates(input.firmware, input.now ?? Math.floor(Date.now() / 1000))] : []),

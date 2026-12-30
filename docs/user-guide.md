@@ -615,7 +615,10 @@ addresses. Devices as a destination are matched by their address, because a
 connection between networks passes the router and no longer carries the
 device's hardware address; netui gives each one a fixed address so the rule
 keeps finding it (IPv4 only: to block IPv6 too, choose the device's network).
-A new or changed block always comes ahead of your shares. Click a rule to change it: also one made in LuCI, as long
+A new or changed block always comes ahead of your shares. A rule to the
+internet covers every way out: with a VPN service set up, what goes through
+the VPN too. (With a rule made before netui did that, Traffic Rules and Health
+Check offer to fix it in one click.) Click a rule to change it: also one made in LuCI, as long
 as netui can show all of it (it keeps its name). Rules that another page
 writes (a share, the VPN service, the DMZ) say where to change them, and
 rules netui cannot show in full link to LuCI.

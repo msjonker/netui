@@ -20,10 +20,11 @@ import { isMac, normalizeMac } from '../lib/mac';
 import { isPortSpec, normalizeBlockRules } from './firewall';
 import { clientSettings, clientSettingsOps, displayName, type Client } from './clients';
 import type { Subnet } from './network';
+import { isCopy, RULE_PREFIX, withCopies } from './internetRules';
 import { internetZone, zoneList, zoneOfNetwork } from './policy';
 import { sharesAfterOps } from './shareOrder';
 
-export const RULE_PREFIX = 'netui: rule ';
+export { RULE_PREFIX };
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 export type Day = (typeof DAYS)[number];
@@ -184,14 +185,23 @@ export function trafficRuleOps(d: TrafficRuleDraft, section: string | undefined,
     if (!str(old?.name)?.startsWith(RULE_PREFIX)) values.name = d.name.trim();
     if (d.action === 'block' && str(old?.target)?.toUpperCase() === 'DROP') values.target = 'DROP';
     const diff = diffSection('firewall', section, old, values);
-    return [...diff, ...(diff.length && d.enabled && d.action === 'block' ? sharesAfterOps(ctx.fw, section) : []), ...keepOps(d, ctx)];
+    const ops = [...diff, ...(diff.length && d.enabled && d.action === 'block' ? sharesAfterOps(ctx.fw, section) : []), ...keepOps(d, ctx)];
+    return withCopies(ops, ctx.fw, ctx.network);
   }
   const set = Object.fromEntries(Object.entries(values).filter(([, v]) => v.length > 0));
-  return [
-    { op: 'add', config: 'firewall', type: 'rule', values: set },
-    ...(d.enabled && d.action === 'block' ? sharesAfterOps(ctx.fw) : []),
-    ...keepOps(d, ctx),
-  ];
+  return withCopies(
+    [
+      { op: 'add', config: 'firewall', type: 'rule', values: set },
+      ...(d.enabled && d.action === 'block' ? sharesAfterOps(ctx.fw) : []),
+      ...keepOps(d, ctx),
+    ],
+    ctx.fw,
+    ctx.network,
+  );
+}
+
+export function removeTrafficRuleOps(section: string, ctx: RuleCtx): UciOp[] {
+  return withCopies([{ op: 'delete', config: 'firewall', section }], ctx.fw, ctx.network);
 }
 
 // ---------------------------------------------------------------------------
@@ -286,10 +296,10 @@ export function readDraft(s: UciSection, ctx: RuleCtx): TrafficRuleDraft | undef
   return d;
 }
 
-/** Sections shown elsewhere: client blocks and content filters. */
+/** Sections shown elsewhere: client blocks, content filters, and copies of rules for other ways out. */
 function shownElsewhere(fw: UciConfig): Set<string> {
   const out = new Set(normalizeBlockRules(fw).map((b) => b.section));
-  for (const s of sectionsOfType(fw, 'rule')) if ((str(s.name) ?? '').startsWith('netui: filter ')) out.add(s['.name']);
+  for (const s of sectionsOfType(fw, 'rule')) if (isCopy(s['.name']) || (str(s.name) ?? '').startsWith('netui: filter ')) out.add(s['.name']);
   return out;
 }
 

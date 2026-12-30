@@ -74,6 +74,7 @@ import type { InterfaceDump, UciConfig, UciValue, WgInstances } from '../api/typ
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import { inSubnet, isIPv4, parseCidr } from '../lib/ip';
 import { isHostname, isIPv6 } from './dns';
+import { withCopies } from './internetRules';
 import { wanZoneName } from './network';
 import { normalizePeerLive, restartOps, type PeerLive } from './vpn';
 import { FILTER_PREFIX } from './contentFilter';
@@ -847,7 +848,7 @@ export function createClientOps(conf: WgConf, d: ClientDraft, ctx: Ctx): UciOp[]
     values,
   });
   const oldDns = list(ctx.network[CLIENT_IFACE]?.netui_dns);
-  return [
+  const ops: UciOp[] = [
     // Replacing an earlier setup: start from nothing.
     ...deleteSections(ctx),
     add('network', CLIENT_IFACE, 'interface', iface),
@@ -869,6 +870,7 @@ export function createClientOps(conf: WgConf, d: ClientDraft, ctx: Ctx): UciOp[]
     ),
     ...vpnDnsOps(ctx.dhcp, dns4([...oldDns, ...conf.dns]), wantedDns(d, conf.dns)),
   ];
+  return withCopies(ops, ctx.firewall, ctx.network);
 }
 
 /** Mode, devices, skip list, kill switch and on/off for an existing setup. */
@@ -901,11 +903,12 @@ export function editClientOps(c: VpnClient, d: ClientDraft, ctx: Ctx): UciOp[] {
     if (d.mode !== 'all' && s?.dns)
       ops.push({ op: 'unset', config: 'network', section: CLIENT_IFACE, options: ['dns'] });
   }
-  return ops;
+  return withCopies(ops, ctx.firewall, ctx.network);
 }
 
 export function deleteClientOps(ctx: Ctx): UciOp[] {
-  return [...deleteSections(ctx), ...vpnDnsOps(ctx.dhcp, dns4(list(ctx.network[CLIENT_IFACE]?.netui_dns)), [])];
+  const ops = [...deleteSections(ctx), ...vpnDnsOps(ctx.dhcp, dns4(list(ctx.network[CLIENT_IFACE]?.netui_dns)), [])];
+  return withCopies(ops, ctx.firewall, ctx.network);
 }
 
 /** Every section of the setup (not dnsmasq's server entries: vpnDnsOps). */

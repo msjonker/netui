@@ -382,4 +382,26 @@ describe('Firewall & Security', () => {
     }, { interval: 1 });
     expect([...seen].some((t) => t.includes('No device'))).toBe(false);
   });
+
+  it('covers the VPN service with one rule, and offers to where an older rule misses it', async () => {
+    const add = (name: string, type: string, values: object) => {
+      const pkg = type === 'interface' || type.startsWith('wireguard') ? 'network' : 'firewall';
+      router.configs[pkg]![name] = { '.name': name, '.type': type, '.anonymous': false, '.index': 200 + Object.keys(router.configs[pkg]!).length, ...values } as never;
+    };
+    add('vpnclient', 'interface', { proto: 'wireguard', addresses: ['10.66.0.2/32'] });
+    add('netui_vpnclient_peer', 'wireguard_vpnclient', { allowed_ips: ['0.0.0.0/0'] });
+    add('netui_vpnclient_zone', 'zone', { name: 'vpnclient', network: ['vpnclient'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1' });
+    add('old', 'rule', { name: 'netui: rule No internet', src: 'lan', dest: 'wan', proto: 'all', target: 'REJECT' });
+    await openTab('Traffic Rules');
+    const row = (await screen.findByText('No internet')).closest('tr')!;
+    await waitFor(() => expect(row.textContent).toContain('WAN only'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cover Every Way Out' }));
+    await applyReviewed();
+    expect(ofType('rule').filter((r) => r.name === 'netui: rule No internet').map((r) => r.dest).sort()).toEqual(['vpnclient', 'wan']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cover Every Way Out' })).toBeNull());
+    // Still one rule to look at.
+    const now = screen.getAllByText('No internet');
+    expect(now).toHaveLength(1);
+    expect(now[0]!.closest('tr')!.textContent).toContain('WAN, VPN Service');
+  });
 });
