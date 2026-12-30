@@ -168,13 +168,14 @@ free_kib() { f=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}'); [ -n "$f" 
 no_room() { echo "Not enough space: needs about $(mb $1) MB, $(mb $2) MB free."; }
 `;
 
-// Replace `old` (dnsmasq) with `pkg` on opkg, which cannot swap them in one
-// step. Once `old` is removed the router cannot resolve the package server
-// (it looks names up through dnsmasq), so everything is fetched first: the new
-// package's dependencies installed, both packages downloaded; the swap then
-// installs from those files. opkg exits 0 even when an install fails, so
-// success is read from its database, and a failure puts `old` back.
-function opkg_swap(pkg, old) {
+// Replace `old` (dnsmasq, or the basic WiFi build) with `pkg` on opkg, which
+// cannot swap them in one step. Once `old` is removed the router cannot resolve
+// the package server (it looks names up through dnsmasq) or has no WiFi, so
+// everything is fetched first: the new package's dependencies installed, both
+// packages downloaded; the swap then installs from those files. opkg exits 0
+// even when an install fails, so success is read from its database, and a
+// failure puts `old` back and runs `again`.
+function opkg_swap(pkg, old, again) {
 	const p = `${DIR}/pkgs`;
 	let s = `p=${p}; rm -rf $p; mkdir -p $p\n`;
 	s += `deps=$(opkg info '${pkg}' | sed -n 's/^Depends: //p' | tr ',' '\\n' | sed 's/ *(.*//; s/ //g' | grep -v '^libc$')\n`;
@@ -184,7 +185,7 @@ function opkg_swap(pkg, old) {
 	s += `if [ ! -f "$n" ] || [ ! -f "$o" ]; then echo "Could not download ${pkg}."; rm -rf $p; return 1; fi\n`;
 	s += `opkg remove '${old}' || return 1\n`;
 	s += `opkg install "$n"\n`;
-	s += `if [ ! -f /usr/lib/opkg/info/${pkg}.control ]; then echo "Installing ${pkg} failed: putting ${old} back."; opkg install "$o"; [ -x /etc/init.d/${old} ] && /etc/init.d/${old} restart; rm -rf $p; return 1; fi\n`;
+	s += `if [ ! -f /usr/lib/opkg/info/${pkg}.control ]; then echo "Installing ${pkg} failed: putting ${old} back."; opkg install "$o"; ${again}; rm -rf $p; return 1; fi\n`;
 	s += `rm -rf $p\n`;
 	return s;
 }
@@ -223,11 +224,9 @@ function script(mgr, action, addon, a, pkgs) {
 		else {
 			const old = filter(a.replaces ?? [], installed);
 			const swap = filter(a.swap ?? [], installed);
-			if (length(swap))
-				s += opkg_swap(pkgs[0], swap[0]);
+			if (length(swap) || length(old))
+				s += opkg_swap(pkgs[0], swap[0] ?? old[0], a.after);
 			else {
-				if (length(old))
-					s += `opkg remove ${quote_all(old)} || return 1\n`;
 				s += `opkg install ${quote_all(pkgs)} || return 1\n`;
 				// opkg exits 0 when an install fails: ask its database.
 				for (let p in pkgs)
