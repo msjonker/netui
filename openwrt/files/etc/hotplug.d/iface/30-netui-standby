@@ -69,9 +69,9 @@ idle() {
 wake() {
 	[ -s "$STATE" ] || return 0
 	phy=$(cat "$STATE")
-	rm -f "$STATE"
 	logger -t netui "WAN1 is offline: the WiFi repeater connects"
-	ubus call wpa_supplicant phy_set_state "{\"phy\":\"$phy\",\"stop\":false}"
+	# Still idle if that failed (WiFi restarting, say): the next event tries again.
+	ubus call wpa_supplicant phy_set_state "{\"phy\":\"$phy\",\"stop\":false}" && rm -f "$STATE"
 }
 
 case "$ACTION" in
