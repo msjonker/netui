@@ -28,14 +28,14 @@ export function AdoptModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Asked for only once the device turned out not to answer over HTTPS.
   const noHttps = error === NO_HTTPS;
 
-  const adopt = async () => {
+  /** `insecure`: offered only once the device turned out not to answer over HTTPS. */
+  const adopt = async (insecure = false) => {
     setBusy(true);
     setError(null);
     try {
-      const d = await adoptDevice(device.ip, password, name.trim(), { monitor, https, insecure: noHttps });
+      const d = await adoptDevice(device.ip, password, name.trim(), { monitor, https, insecure });
       await qc.invalidateQueries({ queryKey: deviceKeys.list });
       await qc.invalidateQueries({ queryKey: deviceKeys.pending });
       onAdopted(d);
@@ -55,9 +55,13 @@ export function AdoptModal({
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant={noHttps ? 'danger' : 'primary'} onClick={() => void adopt()} disabled={busy || !name.trim() || (monitor && !!device.adopted)}>
-            {busy ? <Spinner /> : null} {monitor ? 'Monitor' : 'Adopt'}
-            {noHttps && ' Without Encryption'}
+          {noHttps && (
+            <Button variant="danger" onClick={() => void adopt(true)}>
+              {monitor ? 'Monitor' : 'Adopt'} Without Encryption
+            </Button>
+          )}
+          <Button variant="primary" onClick={() => void adopt()} disabled={busy || !name.trim() || (monitor && !!device.adopted)}>
+            {busy ? <Spinner /> : null} {noHttps ? 'Try Again' : monitor ? 'Monitor' : 'Adopt'}
           </Button>
         </>
       }
@@ -144,7 +148,7 @@ export function AdoptModal({
             {error === 'wrong root password'
               ? 'Wrong root password for that device.'
               : noHttps
-                ? 'It does not answer over HTTPS. Its root password and this router’s login for it would cross your network unencrypted. Try again, turn HTTPS on there, or adopt it anyway if you trust every device in between.'
+                ? 'It does not answer over HTTPS. Its root password and this router’s login for it would cross your network unencrypted: go on only if you trust every device in between.'
                 : error}
           </Banner>
         )}
