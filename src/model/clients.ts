@@ -474,13 +474,16 @@ export function validateClientSettings(
 
 /**
  * Ops that make the dhcp host section match `s`. A reservation with neither
- * a name nor an address is deleted. Shared reservations (several MACs) are
+ * a name nor an address is deleted, unless it says something else too (a lease
+ * time, a tag, an IPv6 suffix, set up in LuCI). Shared reservations (several MACs) are
  * edited in place, which affects every MAC on them.
  */
 export function clientSettingsOps(s: ClientSettings, c: Client, dhcp: UciConfig): UciOp[] {
   const values = { name: s.alias, ip: s.fixedIp ? s.ip : '' };
   const r = c.reservation;
-  if (!s.alias && !s.fixedIp) return r ? [{ op: 'delete', config: 'dhcp', section: r.section }] : [];
+  // (`dns` only publishes the name; LuCI writes it with every one.)
+  const more = r && Object.keys(dhcp[r.section] ?? {}).some((k) => !k.startsWith('.') && !['mac', 'name', 'ip', 'dns'].includes(k));
+  if (!s.alias && !s.fixedIp && !more) return r ? [{ op: 'delete', config: 'dhcp', section: r.section }] : [];
   if (r) return diffSection('dhcp', r.section, dhcp[r.section], values);
   return [
     {

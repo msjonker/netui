@@ -157,6 +157,16 @@ describe('client settings', () => {
     ]);
   });
 
+  it('keeps a reservation that says more than a name and an address', () => {
+    const none = { alias: '', fixedIp: false, ip: '' };
+    const extra = (values: object) => ({ ...dhcp, cfg05fe63: { ...dhcp.cfg05fe63!, ...values } });
+    expect(clientSettingsOps(none, laptop, extra({ hostid: '10', leasetime: '2d' }))).toEqual([
+      { op: 'unset', config: 'dhcp', section: 'cfg05fe63', options: ['name', 'ip'] },
+    ]);
+    // LuCI's `dns` belongs to the name.
+    expect(clientSettingsOps(none, laptop, extra({ dns: '1' }))).toEqual([{ op: 'delete', config: 'dhcp', section: 'cfg05fe63' }]);
+  });
+
   it('adds a host section with the MAC as an uppercase list, as recorded', () => {
     expect(clientSettingsOps({ alias: 'tv', fixedIp: true, ip: '10.231.1.60' }, other, dhcp)).toEqual([
       { op: 'add', config: 'dhcp', type: 'host', values: { mac: [other.mac.toUpperCase()], name: 'tv', ip: '10.231.1.60' } },
