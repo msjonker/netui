@@ -1957,7 +1957,7 @@ export function isolationChecks(
       // Addresses and names (DHCP, DNS) and the clock are what a network needs from its router, and multicast DNS
       // is what the discovery relay for shares listens to (Sharing); anything else is a door.
       const BASIC = [53, 67, 68, 123, 546, 547, 5353];
-      const basic = router.level === 'none' || (router.openings.length > 0 && router.openings.every((o) => o.ports && ranges(o.ports).every(([a, b]) => BASIC.includes(a) && BASIC.includes(b))));
+      const basic = router.level === 'none' || (router.openings.length > 0 && router.openings.every((o) => o.ports && ranges(o.ports).every(([a, b]) => BASIC.filter((p) => a <= p && p <= b).length === b - a + 1)));
       checks.push(
         basic
           ? {

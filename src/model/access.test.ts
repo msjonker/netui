@@ -316,6 +316,18 @@ describe('isolationChecks', () => {
     expect(isolationChecks('servers', 'servers', after).find((k) => k.id === 'router')!.status).toBe('ok');
   });
 
+  it('does not take a range for DNS and DHCP because it starts and ends there', () => {
+    const c = ctx();
+    const at = (dest_port: string) => {
+      const closed = applied(c.fw, isolationChecks('servers', 'servers', { ...c, uiZone: 'lan' }).find((k) => k.id === 'router')!.fix!.ops);
+      const open = applied(closed, [{ op: 'add', config: 'firewall', type: 'rule', values: { name: 'Range', src: 'servers', proto: ['tcp', 'udp'], dest_port, target: 'ACCEPT' } }]);
+      return isolationChecks('servers', 'servers', ctx(open)).find((k) => k.id === 'router')!.status;
+    };
+    expect(at('67-68')).toBe('ok');
+    expect(at('68-5353')).toBe('warn');
+    expect(at('53-67')).toBe('warn');
+  });
+
   it('never offers to close the router to the network this browser is on', () => {
     const k = isolationChecks('servers', 'servers', { ...ctx(), uiZone: 'servers' }).find((x) => x.id === 'router')!;
     expect(k.status).toBe('warn');
