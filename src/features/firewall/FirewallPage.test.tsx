@@ -54,6 +54,38 @@ describe('Firewall & Security', () => {
     );
   });
 
+  it('keeps a device port that starts like the external one while it is typed', async () => {
+    await openTab('Port Forwarding');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Port Forward' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Add Port Forward' });
+    type(drawer, 'Name', 'Web');
+    type(drawer, 'External port', '80');
+    type(drawer, 'Device IP', '10.231.1.192');
+    const port = within(drawer).getByLabelText('Device port') as HTMLInputElement;
+    for (const typed of ['8', '80', '808', '8080']) {
+      fireEvent.input(port, { target: { value: typed } });
+      await waitFor(() => expect(port.value).toBe(typed));
+    }
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
+    await applyReviewed();
+    expect(redirects()).toContainEqual(expect.objectContaining({ name: 'Web', src_dport: '80', dest_port: '8080' }));
+  });
+
+  it('shows a forward to the same port with the device port empty, and lets it follow', async () => {
+    const web = redirects().find((r) => r.name === 'Web server')!;
+    router.configs.firewall![web['.name']] = { ...web, src_dport: '443', dest_port: '443' };
+    await openTab('Port Forwarding');
+    fireEvent.click(await screen.findByText('Web server'));
+    const drawer = await screen.findByRole('complementary', { name: 'Web server' });
+    expect((within(drawer).getByLabelText('Device port') as HTMLInputElement).value).toBe('');
+    type(drawer, 'External port', '8443');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    const after = redirects().find((r) => r.name === 'Web server')!;
+    expect(after.src_dport).toBe('8443');
+    expect(after.dest_port).toBeUndefined();
+  });
+
   it('shows errors only after the first submit of a new rule', async () => {
     await openTab('Port Forwarding');
     fireEvent.click(await screen.findByRole('button', { name: 'Add Port Forward' }));

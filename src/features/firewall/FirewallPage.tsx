@@ -79,7 +79,8 @@ function PortForwardForm({
   const source = useMemo<PortForwardDraft>(() => {
     if (!pf) return newPortForward(internet);
     const { section: _, ...rest } = pf;
-    return rest;
+    // Empty means the external port, and follows it.
+    return { ...rest, internalPort: rest.internalPort === rest.externalPort ? '' : rest.internalPort };
   }, [pf, internet]);
   const { draft, dirty, stale, reset, update } = useDraft(source);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -197,7 +198,7 @@ function PortForwardForm({
                 class="input font-mono"
                 inputMode="numeric"
                 placeholder={draft.externalPort || 'Same as external'}
-                value={draft.internalPort === draft.externalPort ? '' : draft.internalPort}
+                value={draft.internalPort}
                 onInput={(e) => update({ internalPort: e.currentTarget.value.trim() })}
               />
             )}
