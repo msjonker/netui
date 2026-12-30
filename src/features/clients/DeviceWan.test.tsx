@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/preact';
+import { cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
@@ -76,9 +76,14 @@ describe('a device’s internet connection (multi-WAN)', () => {
       fireEvent.click(within(drawer).getByRole('button', { name: 'Apply' }));
       await applyReviewed();
       expect(router.configs.firewall![v6RuleName(REPEATER_WIFI)]).toBeDefined();
-      // Nothing left to apply.
-      await vi.waitFor(() => expect((within(drawer).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true));
-      expect(drawer.textContent).not.toMatch(/Apply again/);
+      // Opened again, nothing is left to apply.
+      cleanup();
+      renderApp(`#/clients/${REPEATER}`);
+      const again = await screen.findByRole('complementary');
+      await vi.waitFor(() => expect(again.textContent).toMatch(/under its WiFi address/));
+      fireEvent.click(within(again).getByRole('tab', { name: 'Settings' }));
+      await vi.waitFor(() => expect((within(again).getByRole('radio', { name: /WAN2 only/i }) as HTMLInputElement).checked).toBe(true));
+      expect(again.textContent).not.toMatch(/Apply again/);
     });
   });
 });
