@@ -131,8 +131,14 @@ rm -f "$${IPKG_INSTROOT}"/etc/rc.d/S96netui
 [ -n "$${IPKG_INSTROOT}" ] || ubus call service delete '{"name":"netui"}' >/dev/null 2>&1
 # The discovery relay runs from a config only that script keeps right: off.
 if [ -z "$${IPKG_INSTROOT}" ] && head -n 1 /etc/avahi/avahi-daemon.conf 2>/dev/null | grep -q '^# netui: discovery relay'; then
-	/etc/init.d/avahi-daemon stop 2>/dev/null
-	/etc/init.d/avahi-daemon disable 2>/dev/null
+	if [ -s /etc/avahi/avahi-daemon.conf.netui-orig ]; then
+		# The avahi was here before netui's relay: with its own config again.
+		mv /etc/avahi/avahi-daemon.conf.netui-orig /etc/avahi/avahi-daemon.conf
+		/etc/init.d/avahi-daemon restart 2>/dev/null
+	else
+		/etc/init.d/avahi-daemon stop 2>/dev/null
+		/etc/init.d/avahi-daemon disable 2>/dev/null
+	fi
 fi
 [ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/rpcd restart
 exit 0
