@@ -435,14 +435,22 @@ let queue: Pending[] = [];
  */
 export const BUSY_HOLDOFF_MS = 30_000;
 let busyUntil = 0;
+let held: ReturnType<typeof setTimeout> | undefined;
 
 function routerBusy(): void {
   busyUntil = Date.now() + BUSY_HOLDOFF_MS;
 }
 
-/** Test hook: forget a previous timeout. */
+/**
+ * rpcd has answered since the timeout, so it is through with the earlier
+ * calls: reads go out again, the held ones first. (For the caller to say, by
+ * the object it called: `system` and some others are not rpcd's.)
+ */
 export function resetBusy(): void {
   busyUntil = 0;
+  if (held === undefined) return;
+  clearTimeout(held);
+  void flush();
 }
 
 /**
@@ -455,7 +463,7 @@ export function read<T>(object: string, method: string, args: object = {}): Prom
   return new Promise<T>((resolve, reject) => {
     if (queue.length === 0) {
       const wait = busyUntil - Date.now();
-      if (wait > 0) setTimeout(() => void flush(), wait);
+      if (wait > 0) held = setTimeout(() => void flush(), wait);
       else queueMicrotask(() => void flush());
     }
     queue.push({ call: { object, method, args }, resolve: resolve as (v: unknown) => void, reject });
@@ -463,6 +471,7 @@ export function read<T>(object: string, method: string, args: object = {}): Prom
 }
 
 async function flush(): Promise<void> {
+  held = undefined;
   const pending = queue;
   queue = [];
   if (pending.length === 1) {

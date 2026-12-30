@@ -22,6 +22,7 @@ import {
   setKeepSignedIn,
 } from './ubus';
 import { createQueryClient } from './queries';
+import { confirm } from './uci';
 
 const SID = 'c0ffee00c0ffee00c0ffee00c0ffee00';
 
@@ -412,6 +413,25 @@ describe('a router that does not answer in time', () => {
     // A user's action is not held.
     await call('system', 'reboot');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets them go once a change is confirmed, after tries that timed out', async () => {
+    seedSession();
+    timingOut();
+    await confirm().catch(() => undefined);
+
+    vi.useFakeTimers();
+    const fetchMock = mockRouter(() => [0, {}]);
+    // Held already, and asked for after the change (the pages reading again).
+    const a = read('system', 'info');
+    await confirm();
+    const b = read('network.interface', 'dump');
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all([a, b]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Nothing goes out twice when the wait would have ended.
+    await vi.advanceTimersByTimeAsync(BUSY_HOLDOFF_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("holds reads back after uhttpd's own timeout too", async () => {

@@ -4,7 +4,7 @@
 // by api/apply.ts. There is deliberately no commit() and no apply without
 // rollback here.
 
-import { call, getSession, read, UbusError, UbusStatus, type CallOptions } from './ubus';
+import { call, getSession, read, resetBusy, UbusError, UbusStatus, type CallOptions } from './ubus';
 import type { UciChange, UciChangesAll, UciConfig, UciGet, UciSection, UciValue } from './types';
 
 export const APPLY_TIMEOUT_S = 30;
@@ -162,8 +162,12 @@ export function applyWithRollback(timeoutS = APPLY_TIMEOUT_S): Promise<unknown> 
   return call('uci', 'apply', { rollback: true, timeout: timeoutS }, APPLY_OPTS);
 }
 
-export function confirm(timeoutMs = 4_000): Promise<unknown> {
-  return call('uci', 'confirm', {}, { ...APPLY_OPTS, timeoutMs });
+export async function confirm(timeoutMs = 4_000): Promise<unknown> {
+  const r = await call('uci', 'confirm', {}, { ...APPLY_OPTS, timeoutMs });
+  // Tries that timed out while the network came back say nothing about rpcd
+  // now: the pages read the new settings at once.
+  resetBusy();
+  return r;
 }
 
 export function rollbackNow(): Promise<unknown> {
