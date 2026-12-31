@@ -7,6 +7,7 @@
 SRC=${1:-/src}
 mkdir -p /tmp/stub /var/run /var/lock /usr/libexec/netui-agent /etc/config/kept-by-someone
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
+sh "$SRC/openwrt/strip-comments.sh" /usr/libexec/netui-agent/*
 printf '#!/bin/sh\necho "$*" >>/tmp/ran\n' >/tmp/stub/service
 chmod +x /tmp/stub/service
 export PATH=/tmp/stub:$PATH

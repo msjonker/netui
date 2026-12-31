@@ -25,5 +25,6 @@ for image in "${IMAGES[@]}"; do
 	docker volume rm "$shared" >/dev/null
 	echo
 	docker run --rm -v "$REPO:/src:ro" "$image" sh /src/test/plugins/access-point.sh /src || status=1
+	docker run --rm -v "$REPO:/src:ro" "$image" sh /src/test/plugins/strip.sh /src || status=1
 done
 exit $status

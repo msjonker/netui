@@ -60,6 +60,12 @@ endef
 define Build/Compile
 endef
 
+# Comments stay in the repository. (An error on the router names a line of the
+# shipped file: strip a copy to find it.)
+define StripComments
+	find $(1) -type f ! -path '*/www/*' ! -path '*/CONTROL/*' ! -name '*.json' -exec sh ./strip-comments.sh {} +
+endef
+
 define Package/netui/install
 	$(INSTALL_DIR) $(1)/www/netui
 	$(CP) $(PKG_BUILD_DIR)/dist/. $(1)/www/netui/
@@ -82,6 +88,7 @@ define Package/netui/install
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/30-netui-standby $(1)/etc/hotplug.d/iface/
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/netui $(1)/etc/init.d/
+	$(call StripComments,$(1))
 endef
 
 # rpcd reads ACLs at startup.
@@ -178,6 +185,7 @@ define Package/netui-agent/install
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./agent/files/lib/upgrade/keep.d/netui-agent $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./agent/files/lib/upgrade/netui-agent.sh $(1)/lib/upgrade/
+	$(call StripComments,$(1))
 endef
 
 define Package/netui-agent/postinst

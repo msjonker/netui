@@ -76,7 +76,7 @@ function load_index() {
 	return { next: +j.next || 1, entries: type(j.entries) == 'array' ? j.entries : [] };
 }
 
-/** Store a package's config; returns its blob name. */
+// Store a package's config; returns its blob name.
 function put_blob(cfg) {
 	const text = sprintf('%J', cfg);
 	const h = hash(text);
@@ -90,7 +90,7 @@ function get_blob(h) {
 	return h && match(h, /^[0-9a-f]+$/) ? json(readfile(`${BLOBS}/${h}.json`) ?? 'null') : null;
 }
 
-/** The newest recorded state of each package: blob name. */
+// The newest recorded state of each package: blob name.
 function latest(idx) {
 	const out = {};
 	for (let i = length(idx.entries) - 1; i >= 0; i--)

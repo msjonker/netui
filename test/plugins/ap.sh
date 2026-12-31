@@ -15,6 +15,8 @@ cp "$SRC"/openwrt/agent/files/usr/share/rpcd/acl.d/netui-agent.json /usr/share/r
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
 cp "$SRC"/openwrt/files/usr/share/ucode/netui/* /usr/share/ucode/netui/
 chmod +x /usr/libexec/netui-agent/*
+# As the packages ship them.
+sh "$SRC/openwrt/strip-comments.sh" /usr/share/rpcd/ucode/netui-agent /usr/share/ucode/netui/* /usr/libexec/netui-agent/*
 
 # No procd here: a stand-in for uhttpd's init script, which netui-agent calls
 # after making a certificate. HTTPS once there is one, as on a router.

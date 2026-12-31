@@ -12,6 +12,7 @@ else
 	opkg update >/dev/null 2>&1 && opkg install ip-full ip-bridge python3-light >/dev/null 2>&1
 fi || { echo 'installing the test tools failed' >&2; exit 1; }
 cp /src/openwrt/files/usr/share/netui/limits.sh /tmp/limits.sh
+sh /src/openwrt/strip-comments.sh /tmp/limits.sh
 
 cat > /etc/config/network <<'NET'
 config device

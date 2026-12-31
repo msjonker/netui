@@ -15,6 +15,8 @@ sed -e 's/@VERSION@/0.0.0-test/' "$SRC"/openwrt/agent/files/usr/share/rpcd/ucode
 cp "$SRC"/openwrt/agent/files/usr/share/rpcd/acl.d/netui-agent.json /usr/share/rpcd/acl.d/
 mkdir -p /usr/libexec/netui-agent
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
+# As the packages ship them.
+sh "$SRC/openwrt/strip-comments.sh" /usr/share/rpcd/ucode/netui-* /usr/share/ucode/netui/* /usr/share/netui/* /usr/libexec/netui-agent/*
 
 # An SSH server, as every router has one: netui-agent gives the gateway's SSH
 # key only to a router where dropbear is what answers SSH (check.uc).

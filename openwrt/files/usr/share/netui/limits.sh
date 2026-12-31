@@ -256,10 +256,12 @@ const ours = substr(current, 0, length(MARK)) == MARK;
 if (!want && !ours)
 	exit(0);
 
+// (Not lines of their own: packaging takes lines out that start with #.)
+const NOTE = "\n# Written on every firewall start and reload from the firewall config section" +
+	"\n# netui_discovery: change the shares in netui, not this file.";
+
 function conf(on) {
-	return `${MARK} between networks (Firewall & Security > Sharing).
-# Written on every firewall start and reload from the firewall config section
-# netui_discovery: change the shares in netui, not this file.
+	return `${MARK} between networks (Firewall & Security > Sharing).${NOTE}
 [server]
 use-ipv4=yes
 use-ipv6=yes
