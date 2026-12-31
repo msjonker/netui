@@ -29,7 +29,7 @@ config interface 'lan'
 	option netmask '255.255.255.0'
 UCI
 	if [ "$2" = - ]; then rm -f /etc/config/dhcp; else printf "$2" >/etc/config/dhcp; fi
-	sh /usr/libexec/netui-agent/access-point apply >/tmp/log 2>&1
+	sh /usr/libexec/netui-agent/access-point apply >/tmp/ap.log 2>&1
 	rc=$?
 	proto=$(uci -q get network.lan.proto)
 	serving=$(uci -q show dhcp | sed -n "s/\.interface='lan'$//p" | while read -r p; do [ "$(uci -q get "$p.ignore")" = 1 ] || echo "$p"; done)
@@ -37,7 +37,7 @@ UCI
 		[ -f /etc/netui-agent/before/config/network ]; then
 		echo "ok    $1: becomes an access point, LAN $proto"
 	else
-		echo "FAIL  $1: exit $rc, LAN $proto, still serving DHCP: ${serving:-none}, $(tail -n 1 /tmp/log)"
+		echo "FAIL  $1: exit $rc, LAN $proto, still serving DHCP: ${serving:-none}, $(tail -n 1 /tmp/ap.log)"
 		failed=1
 	fi
 }
