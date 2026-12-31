@@ -8,8 +8,8 @@ import { upnpPermissions } from './upnpPerm';
 import type { FirmwareView } from './firmware';
 import type { InterfaceDump, UciConfig, UciSection } from '../api/types';
 import { HIDDEN_VALUE, bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { inSubnet, isPrivateRange, parseCidr } from '../lib/ip';
-import { networkLabel } from './network';
+import { inSubnet, isPrivateRange, networkAddress, parseCidr } from '../lib/ip';
+import { attachedSubnets, localSubnets, networkLabel, wanNetworks } from './network';
 import { copyOps } from './internetRules';
 import { cellOps, policyMatrix, ROUTER, wanInputRules, zoneList } from './policy';
 import { readOffload } from './offload';
@@ -508,6 +508,39 @@ function offload(fw: UciConfig, sqm: UciConfig | undefined): Check {
   return { id: 'offload', label: 'Smart Queues and speed limits are not bypassed by hardware offloading', findings };
 }
 
+/**
+ * An internet connection that hands out the addresses a local network already
+ * uses: two home routers in a row, or a repeater on a neighbor's WiFi, often
+ * both on 192.168.1.0/24. The address only comes with the connection, so no
+ * form can refuse it beforehand. Traffic to those addresses then goes to one
+ * side only, and the router's own address hides the same one on the other.
+ */
+function subnetClash(fw: UciConfig, network: UciConfig, ifaces: InterfaceDump): Check {
+  const findings: Finding[] = [];
+  const up = new Set(ifaces.interface.filter((i) => i.up).map((i) => i.interface));
+  const wan = wanNetworks(fw, network);
+  const local = localSubnets(network, fw, ifaces);
+  const taken = attachedSubnets(local, ifaces);
+  const free = [50, 60, 70, 80, 90].map((n) => `192.168.${n}.1`).find((a) => !taken.some((t) => inSubnet(a, t.address, Math.min(t.prefix, 24))));
+  for (const i of ifaces.interface.filter((x) => x.up && wan.has(x.interface))) {
+    // A single address (PPPoE, a VPN service) brings no route to a subnet.
+    const a = i['ipv4-address']?.find((x) => x.mask < 31);
+    if (!a) continue;
+    for (const l of local) {
+      if (wan.has(l.network) || !up.has(l.network) || !inSubnet(a.address, l.address, Math.min(a.mask, l.prefix))) continue;
+      const [w, n] = [networkLabel(i.interface), networkLabel(l.network)];
+      findings.push({
+        id: `subnet-clash:${i.interface}>${l.network}`,
+        severity: 'warn',
+        title: `${w} and ${n} use the same addresses`,
+        detail: `${w} got ${a.address} (${networkAddress(a.address, a.mask)}/${a.mask}), and ${n} is ${l.address}/${l.prefix}. The router looks for the addresses they share on one side only, so the router in front, and name lookups through it, may not answer and the internet can fail. Give ${n} other addresses${free ? `, for example ${free}` : ''}.`,
+        link: { href: '/settings/networks', label: 'Change Addresses' },
+      });
+    }
+  }
+  return { id: 'subnet-clash', label: 'The internet connection and your networks use different addresses', findings };
+}
+
 // Time services installed in place of the built-in client (procd names).
 const OTHER_CLOCKS: Record<string, string> = { chronyd: 'chrony', ntpd: 'ntpd', openntpd: 'OpenNTPD' };
 
@@ -625,6 +658,7 @@ export function runChecks(input: HealthInput): Check[] {
     dmz(fw),
     internetRules(fw, network),
     offload(fw, input.sqm),
+    ...(network && ifaces ? [subnetClash(fw, network, ifaces)] : []),
     time(input.system, input.timeServices),
     ...(input.firmware ? [updates(input.firmware, input.now ?? Math.floor(Date.now() / 1000))] : []),
   ];
