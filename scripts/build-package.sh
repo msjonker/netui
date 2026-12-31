@@ -34,7 +34,7 @@ docker run --rm \
   -e UPSTREAM_URL="${UPSTREAM_URL:-https://downloads.openwrt.org}" \
   "ghcr.io/openwrt/sdk:$sdk" \
   bash -euo pipefail -c '
-    ./setup.sh 2>&1 | grep -E "^(https?:|sdk-|gpg: (Good|BAD))|OK$|FAILED" || true
+    PATH="/src/scripts/sdk:$PATH" ./setup.sh 2>&1 | grep -E "^(https?:|sdk-|wget: |gpg: (Good|BAD))|OK$|FAILED" || true
     [ -f rules.mk ] || { echo "SDK setup failed" >&2; exit 1; }
     ln -s /src/openwrt package/netui
     make defconfig >/dev/null

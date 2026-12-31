@@ -1,0 +1,30 @@
+#!/bin/bash
+# Stands in for wget in the SDK container (scripts/build-package.sh). Its
+# setup.sh fetches a 260-285 MB archive in one go, and connections to OpenWrt's
+# mirror sometimes slow to a crawl and stay there: the v0.8.1 release build
+# hung on that three times. This one gives such a connection up and goes on
+# where it was over a new one. setup.sh checks the signature and the hash.
+out='' url=''
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-O) out=$2; shift ;;
+		-*) ;;
+		*) url=$1 ;;
+	esac
+	shift
+done
+out=${out:-${url##*/}}
+rm -f "$out"
+size() { stat -c %s "$out" 2>/dev/null || echo 0; }
+# Up to 30 seconds per connection, whatever its speed: a slow one comes in
+# bursts, which curl's own --speed-limit does not see. Five in a row that
+# bring nothing are a real failure.
+idle=0
+while [ $idle -lt 5 ]; do
+	had=$(size)
+	curl -fsSL -C - --connect-timeout 15 --max-time 30 -o "$out" "$url" 2>/tmp/wget.err && exit 0
+	echo "wget: ${url##*/}: $(size) bytes so far, on over a new connection" >&2
+	if [ "$(size)" -gt "$had" ]; then idle=0; else idle=$((idle + 1)); sleep 2; fi
+done
+cat /tmp/wget.err >&2
+exit 1
