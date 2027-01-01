@@ -324,7 +324,7 @@ export function attachedSubnets(local: Subnet[], dump: InterfaceDump | undefined
 }
 
 /** Display name for a UCI interface name: "lan" -> "LAN", "guest" -> "Guest". */
-const NETWORK_NAMES: Record<string, string> = { iot: 'IoT', vpnclient: 'VPN Service', tailscale: 'Tailscale', smarthome: 'Smart Home' };
+const NETWORK_NAMES: Record<string, string> = { iot: 'IoT', wanb: 'WAN2', vpnclient: 'VPN Service', tailscale: 'Tailscale', smarthome: 'Smart Home' };
 
 /**
  * A network's name for people: LAN, WAN2, IoT, Guest, VPN Service. A name

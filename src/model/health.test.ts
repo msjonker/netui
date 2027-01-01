@@ -380,6 +380,50 @@ describe('the internet connection on the addresses of a local network', () => {
     expect(ids(withIfaces(iface('lan', '192.168.1.1', 24, false), iface('wan', '192.168.1.30')))).toEqual([]);
   });
 
+  describe('two internet connections on the same addresses', () => {
+    const OTHER_LAN = iface('lan', '10.0.0.1');
+    const on = (i: ReturnType<typeof iface>, l3_device: string) => ({ ...i, l3_device });
+
+    it('says that the second one may not take over', () => {
+      const f = find(withIfaces(OTHER_LAN, iface('wan', '192.168.1.30'), iface('wanb', '192.168.1.77')), 'subnet-clash:wan>wanb')!;
+      expect(f).toMatchObject({ severity: 'warn', title: 'WAN and WAN2 use the same addresses' });
+      expect(f.detail).toMatch(/^WAN got 192\.168\.1\.30 and WAN2 got 192\.168\.1\.77, both in 192\.168\.1\.0\/24\. WAN2 may not take over when WAN fails/);
+      expect(f.fix).toBeUndefined();
+    });
+
+    it('names the one the router prefers first, and the wider subnet', () => {
+      const i = withIfaces(OTHER_LAN, iface('wan', '172.16.5.30'), iface('wanb', '172.16.9.77', 16));
+      i.network = { ...network, wan: section('wan', 'interface', { proto: 'dhcp', metric: '20' }), wanb: section('wanb', 'interface', { proto: 'dhcp', metric: '10' }) };
+      expect(ids(i)).toEqual(['subnet-clash:wanb>wan']);
+      expect(find(i, 'subnet-clash:wanb>wan')!.detail).toContain('both in 172.16.0.0/16');
+    });
+
+    it('names each pair once, next to a clash with a local network', () => {
+      expect(ids(withIfaces(LAN, iface('wan', '192.168.1.30'), iface('wanb', '192.168.1.77'))).sort()).toEqual([
+        'subnet-clash:wan>lan',
+        'subnet-clash:wan>wanb',
+        'subnet-clash:wanb>lan',
+      ]);
+    });
+
+    it('says nothing where there is nothing to change', () => {
+      const clash = (...i: unknown[]) => ids(withIfaces(OTHER_LAN, ...i));
+      expect(clash(iface('wan', '192.168.1.30'), iface('wanb', '192.168.2.77'))).toEqual([]);
+      // A connection that is down, or has no subnet (PPPoE).
+      expect(clash(iface('wan', '192.168.1.30'), iface('wanb', '192.168.1.77', 24, false))).toEqual([]);
+      expect(clash(iface('wan', '192.168.1.30'), iface('wanb', '192.168.1.77', 32))).toEqual([]);
+      // Two lines of one provider: public addresses, or behind its carrier NAT.
+      expect(clash(iface('wan', '203.0.113.5'), iface('wanb', '203.0.113.9'))).toEqual([]);
+      expect(clash(iface('wan', '100.64.3.5'), iface('wanb', '100.64.3.9'))).toEqual([]);
+      // A second address on the same port.
+      expect(clash(on(iface('wan', '192.168.1.30'), 'eth1'), on(iface('wanb', '192.168.1.77'), 'eth1'))).toEqual([]);
+      // A VPN service's tunnel has no router in front.
+      const vpn = withIfaces(OTHER_LAN, iface('wan', '192.168.1.30'), iface('wanb', '192.168.1.77'));
+      vpn.network = { ...network, wanb: section('wanb', 'interface', { proto: 'wireguard' }) };
+      expect(ids(vpn)).toEqual([]);
+    });
+  });
+
   it('is only ticked off when the live addresses are known', () => {
     const checked = (i: HealthInput) => runChecks(i).some((c) => c.id === 'subnet-clash');
     expect(checked(withIfaces(LAN))).toBe(true);

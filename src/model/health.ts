@@ -8,7 +8,7 @@ import { upnpPermissions } from './upnpPerm';
 import type { FirmwareView } from './firmware';
 import type { InterfaceDump, UciConfig, UciSection } from '../api/types';
 import { HIDDEN_VALUE, bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { inSubnet, isPrivateRange, networkAddress, parseCidr } from '../lib/ip';
+import { inSubnet, ipv4Scope, isPrivateRange, networkAddress, parseCidr } from '../lib/ip';
 import { attachedSubnets, localSubnets, networkLabel, wanNetworks } from './network';
 import { copyOps } from './internetRules';
 import { cellOps, policyMatrix, ROUTER, wanInputRules, zoneList } from './policy';
@@ -539,7 +539,42 @@ function subnetClash(fw: UciConfig, network: UciConfig, ifaces: InterfaceDump): 
       });
     }
   }
-  return { id: 'subnet-clash', label: 'The internet connection and your networks use different addresses', findings };
+  return { id: 'subnet-clash', label: 'The internet connection and your networks use different addresses', findings: [...findings, ...wanClash(network, ifaces, wan)] };
+}
+
+/**
+ * Two internet connections behind routers that use the same addresses. Each
+ * has its own way out, but the router reaches what both sides share through
+ * one of them (the lower metric): with both routers at 192.168.1.1, name
+ * lookups keep going to the first one after its internet failed. Only private
+ * addresses: two lines of one provider may share a public subnet, which harms
+ * nothing and nobody here can change.
+ */
+function wanClash(network: UciConfig, ifaces: InterfaceDump, wan: Set<string>): Finding[] {
+  const metric = (id: string) => Number(str(network[id]?.metric) ?? 0) || 0;
+  const ups = ifaces.interface
+    .flatMap((i) => {
+      const a = i['ipv4-address']?.find((x) => x.mask < 31);
+      const own = i.up && wan.has(i.interface) && str(network[i.interface]?.proto) !== 'wireguard';
+      return own && a && ipv4Scope(a.address) === 'private' ? [{ id: i.interface, dev: i.l3_device, ...a }] : [];
+    })
+    .sort((a, b) => metric(a.id) - metric(b.id));
+  return ups.flatMap((b, n) =>
+    ups.slice(0, n).flatMap((a): Finding[] => {
+      const mask = Math.min(a.mask, b.mask);
+      // (Two interfaces on one device are one connection, e.g. a modem's own page.)
+      if ((a.dev && a.dev === b.dev) || !inSubnet(a.address, b.address, mask)) return [];
+      const [first, second] = [networkLabel(a.id), networkLabel(b.id)];
+      return [
+        {
+          id: `subnet-clash:${a.id}>${b.id}`,
+          severity: 'warn',
+          title: `${first} and ${second} use the same addresses`,
+          detail: `${first} got ${a.address} and ${second} got ${b.address}, both in ${networkAddress(a.address, mask)}/${mask}. ${second} may not take over when ${first} fails: name lookups (DNS) can still go to the router in front of ${first}, and websites then do not open. Give one of the two routers in front other addresses, in its own settings.`,
+        },
+      ];
+    }),
+  );
 }
 
 // Time services installed in place of the built-in client (procd names).
