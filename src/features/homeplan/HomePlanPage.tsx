@@ -6,8 +6,13 @@ import type { UciConfig } from '../../api/types';
 import { getSession } from '../../api/ubus';
 import { useApply } from '../../api/useApply';
 import { displayName, type Client } from '../../model/clients';
+import { useAccessContext } from '../../model/accessHooks';
+import type { Level } from '../../model/access';
+import { groupCandidates, groupGaps, groupState, networkNames, type Gap, type GroupState } from '../../model/groupNetwork';
 import {
+  closedKinds,
   existingGroup,
+  gapKey,
   GROUP_ORDER,
   GROUPS,
   newPassword,
@@ -22,7 +27,8 @@ import {
 import { useClients, useNetworks, useSwitch } from '../../model/hooks';
 import { attachedSubnets, networkLabel } from '../../model/network';
 import { editView } from '../../model/ports';
-import { loadPurposes, savePurposes } from '../../model/purposes';
+import { zoneOfNetwork } from '../../model/policy';
+import { allPurposes, forgetPurposes } from '../../model/purposes';
 import { syncDiscoveryOps } from '../../model/sharing';
 import { normalizeWifi, wifiQrPayload, type Security } from '../../model/wifi';
 import { ClientIcon } from '../../components/ClientIcon';
@@ -60,7 +66,7 @@ type Step = 'groups' | 'devices' | 'wifi' | 'review';
 const STEPS: { value: Step; label: string }[] = [
   { value: 'groups', label: 'Groups' },
   { value: 'devices', label: 'Devices' },
-  { value: 'wifi', label: 'WiFi' },
+  { value: 'wifi', label: 'Options' },
   { value: 'review', label: 'Review' },
 ];
 
@@ -89,17 +95,47 @@ const GROUP_ICON: Record<GroupKey | 'family', (p: { size?: number }) => preact.J
   work: IconSystem,
 };
 
-/** What a group lets through, as marks. */
-function GroupFacts({ k }: { k: GroupKey }) {
+const mark = (l: Level): boolean | 'partly' => (l === 'all' ? true : l === 'none' ? false : 'partly');
+const markTitle = (l: Level) => (l === 'unknown' ? 'Not checked: the firewall has rules netui does not read' : l === 'some' ? 'Only what a rule or share allows' : undefined);
+
+/** What a group lets through, as marks: what netui makes of a new network, and for one already there what its firewall says. */
+function GroupFacts({ k, state }: { k: GroupKey; state?: GroupState }) {
   const g = GROUPS[k];
+  const s: GroupState = state ?? { internet: g.internet ? 'all' : 'none', youReach: g.familyReaches ? 'all' : 'none', reachesYou: 'none' };
   return (
     <CanRow>
-      <Can ok={g.internet}>Internet</Can>
-      <Can ok={g.familyReaches}>You reach it</Can>
-      <Can ok={false}>It reaches you</Can>
-      {g.isolateClients && <Can ok={false}>Guests see each other</Can>}
+      <Can ok={mark(s.internet)} unwanted={!g.internet && s.internet === 'all'} title={markTitle(s.internet)}>
+        Internet
+      </Can>
+      <Can ok={mark(s.youReach)} unwanted={!!g.closedIn && s.youReach === 'all'} title={markTitle(s.youReach)}>
+        You reach it
+      </Can>
+      <Can ok={mark(s.reachesYou)} unwanted={s.reachesYou === 'all'} title={markTitle(s.reachesYou)}>
+        It reaches you
+      </Can>
+      {g.isolateClients && !state && <Can ok={false}>Guests see each other</Can>}
     </CanRow>
   );
+}
+
+/** What closing a gap is called, and what may stop working. */
+function gapText(g: Gap, network: string, sharesWith: string[]): { label: string; hint: string } {
+  const me = networkLabel(network);
+  switch (g.kind) {
+    case 'zone':
+      return { label: `Put ${me} behind the firewall`, hint: 'It is in no firewall zone, so its devices get no address and no internet.' };
+    case 'networks':
+      return {
+        label: `Stop ${me} from reaching ${networkNames(g.networks)}`,
+        hint: `Something on ${me} that opens files on your computers by itself needs a share for that afterwards.${sharesWith.length ? ` ${me} gets a firewall zone of its own: it shares one with ${networkNames(sharesWith)} now.` : ''}`,
+      };
+    case 'inbound':
+      return { label: `Stop ${networkNames(g.networks)} from reaching ${me}`, hint: 'A work computer is kept apart in both directions.' };
+    case 'router':
+      return { label: `Close the router’s settings to ${me}`, hint: 'Its devices still get addresses (DHCP) and names (DNS).' };
+    case 'internet':
+      return { label: `Take the internet away from ${me}`, hint: 'Cameras that work through a phone app stop working.' };
+  }
 }
 
 /** One group after setup: its WiFi to scan, and its devices ticking off as they arrive. */
@@ -236,6 +272,26 @@ function DoneView({ done, relay, sync, onFinish }: { done: Done; relay: boolean;
   );
 }
 
+/** The same gap in the review's summary, once it is closed. */
+function closedText(g: Gap, network: string): string {
+  const me = networkLabel(network);
+  switch (g.kind) {
+    case 'zone':
+      return `${me} gets a firewall zone, with addresses and names from the router`;
+    case 'networks':
+      return `${me} can no longer reach ${networkNames(g.networks)}`;
+    case 'inbound':
+      return `${networkNames(g.networks)} can no longer reach ${me}`;
+    case 'router':
+      return `${me} can no longer open the router’s settings`;
+    case 'internet':
+      return `${me} loses the internet`;
+  }
+}
+
+/** Until the firewall is read. */
+const NO_FIREWALL: UciConfig = {};
+
 export function HomePlanPage() {
   const { subnets, network, dhcp, firewall, ifaces } = useNetworks();
   const { clients } = useClients();
@@ -254,26 +310,45 @@ export function HomePlanPage() {
 
   const [step, setStep] = useState<Step>('groups');
   const [done, setDone] = useState<Done | null>(loadDone);
-  const purposes = useMemo(loadPurposes, []);
   const net = network.data;
-  const existing = useMemo(() => {
+  const fw = firewall.data;
+  const purposes = useMemo(() => allPurposes(fw), [fw]);
+  const uiNetwork = subnets.find((s) => s.gateway === location.hostname)?.network;
+  const { ctx } = useAccessContext({ fw: fw ?? NO_FIREWALL, subnets, clients, uiZone: fw && uiNetwork ? zoneOfNetwork(fw, uiNetwork)?.name : undefined });
+  const candidates = useMemo(() => groupCandidates(ctx), [ctx]);
+  const detected = useMemo(() => {
     const out: Partial<Record<GroupKey, string>> = {};
     if (net) for (const k of GROUP_ORDER) {
       const e = existingGroup(k, net, purposes);
-      if (e) out[k] = e;
+      if (e && candidates.includes(e)) out[k] = e;
     }
     return out;
-  }, [net, purposes]);
+  }, [net, purposes, candidates]);
+  // (Cameras is never switched on for you: most cameras need the internet, which that group takes away.)
+  const [chosen, setChosen] = useState<Set<GroupKey> | null>(null);
+  const groups = chosen ?? new Set<GroupKey>(['smart', 'guests', ...(Object.keys(detected) as GroupKey[])]);
+  // Which network each group uses: one already there, or '' for a new one; what netui found until chosen.
+  const [use, setUse] = useState<Partial<Record<GroupKey, string>>>({});
+  const networkOf = (k: GroupKey): string | undefined => {
+    const pick = use[k] ?? detected[k];
+    return pick && candidates.includes(pick) ? pick : undefined;
+  };
+  const existing: Partial<Record<GroupKey, string>> = Object.fromEntries(GROUP_ORDER.filter((k) => groups.has(k) && networkOf(k)).map((k) => [k, networkOf(k)]));
+  const existingKey = JSON.stringify(existing);
+  const [close, setClose] = useState<Record<string, boolean>>({});
+  const gapsOf = useMemo(
+    () => Object.fromEntries((Object.entries(existing) as [GroupKey, string][]).map(([k, n]) => [k, groupGaps(n, GROUPS[k], ctx, uiNetwork)])) as Partial<Record<GroupKey, Gap[]>>,
+    // (existing is made anew on every render.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [existingKey, ctx, uiNetwork],
+  );
 
   const devices = useMemo(
     () => clients.filter((c) => !c.block?.enabled && suggestGroup(c) !== undefined).sort((a, b) => displayName(a).localeCompare(displayName(b))),
     [clients],
   );
-  // (Cameras is never switched on for you: most cameras need the internet, which that group takes away.)
-  const [chosen, setChosen] = useState<Set<GroupKey> | null>(null);
-  const groups = chosen ?? new Set<GroupKey>(['smart', 'guests']);
   const [assign, setAssign] = useState<Record<string, Assign>>({});
-  const targets: Exclude<Assign, 'stay'>[] = ['family', ...GROUP_ORDER.filter((k) => groups.has(k) || existing[k])];
+  const targets: Exclude<Assign, 'stay'>[] = ['family', ...GROUP_ORDER.filter((k) => groups.has(k))];
   const netOf = (t: Assign): string | undefined => (t === 'stay' ? undefined : t === 'family' ? 'lan' : (existing[t] ?? GROUPS[t].name));
   const assigned = (c: Client): Assign => {
     const a = assign[c.mac];
@@ -325,16 +400,20 @@ export function HomePlanPage() {
       attached,
       ssids: wifi?.wlans.map((w) => w.ssid) ?? [],
       aps: aps.map((d) => d.mac),
+      purposes,
+      access: ctx,
+      uiNetwork,
+      close,
     };
     const on = planHome({ ...input, movePorts: true });
     return [movePorts ? on : planHome({ ...input, movePorts: false }), on];
     // (create, radios and the assignments follow from what is listed.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen, existing, assign, devices, base, keys, approval, counting, relay, movePorts, sw, net, firewall.data, wireless.data, dhcp.data, subnets, clients, basicWifi, attached, wifi, managed.data]);
+  }, [chosen, existingKey, purposes, ctx, uiNetwork, close, assign, devices, base, keys, approval, counting, relay, movePorts, sw, net, firewall.data, wireless.data, dhcp.data, subnets, clients, basicWifi, attached, wifi, managed.data]);
   const portMoves = withPorts?.ok ? withPorts.moves.flatMap((m) => m.ports.map((x) => ({ ...x, to: m.key }))) : [];
   const groupLabel = (k: GroupKey | 'family') => (k === 'family' ? `your main network (${networkLabel('lan')})` : GROUPS[k].label);
   // A group the main network reaches (to control a TV, watch a camera): apps there need the relay to find things.
-  const reaches = GROUP_ORDER.some((k) => GROUPS[k].familyReaches && (groups.has(k) || existing[k]));
+  const reaches = GROUP_ORDER.some((k) => GROUPS[k].familyReaches && groups.has(k));
 
   // The relay installed after the groups were made: its part of the change is still to do.
   const relaySync = useMemo(
@@ -378,9 +457,13 @@ export function HomePlanPage() {
     }
     const made = plan.networks.filter((n) => n.created);
     const reached = plan.reached.map((k) => GROUPS[k].label);
+    const closedIn = plan.reached.every((k) => (plan.taken.find((t) => t.key === k)?.state.reachesYou ?? 'none') === 'none');
     const summary = [
       ...made.map((n) => `${GROUPS[n.key].label}: a new network${n.ssid ? `, with the WiFi “${n.ssid}”` : ''}, walled off from your other networks.`),
-      ...(reached.length ? [`Your main network can reach ${reached.join(' and ')}; ${reached.length === 1 ? 'it' : 'they'} cannot reach your main network.`] : []),
+      // (Only what holds after this change: a network already there may keep a way in.)
+      ...(reached.length ? [`Your main network can reach ${reached.join(' and ')}${closedIn ? `; ${reached.length === 1 ? 'it' : 'they'} cannot reach your main network` : ''}.`] : []),
+      ...plan.taken.flatMap((t) => t.closes.map((g) => `${closedText(g, t.network)}.`)),
+      ...plan.taken.flatMap((t) => (t.lost.length ? [`These rules stop covering ${networkLabel(t.network)}, because they are for the zone it leaves: ${t.lost.join(', ')}.`] : [])),
       ...plan.moves.flatMap((m) => m.ports.map((x) => `Router port ${x.port} (${displayName(x.client)}) goes to ${groupLabel(m.key)}.`)),
       ...plan.moves.flatMap((m) => m.breaks.map((x) => `${displayName(x.client)} gets a new address, so this stops working until you point it there: ${x.uses.join(', ')}.`)),
       ...(relay && reaches ? ['The Discovery Relay passes the names of TVs, speakers and printers between these networks.'] : []),
@@ -394,8 +477,7 @@ export function HomePlanPage() {
       disruptive: true,
       returnTo: '/settings/networks/plan',
       onConfirmed: () => {
-        // What someone chose on the Access Map stays.
-        savePurposes({ ...plan.purposes, ...loadPurposes() });
+        forgetPurposes(Object.keys(plan.purposes));
         try {
           sessionStorage.setItem(DONE_KEY, JSON.stringify(result));
         } catch {
@@ -439,7 +521,12 @@ export function HomePlanPage() {
               <div class="mt-3 grid gap-3 md:grid-cols-2">
                 {GROUP_ORDER.map((k) => {
                   const Icon = GROUP_ICON[k];
-                  const on = groups.has(k) || !!existing[k];
+                  const on = groups.has(k);
+                  const taken = existing[k];
+                  const state = taken ? groupState(taken, ctx) : undefined;
+                  // A network can be one group only; a new one needs its name free.
+                  const mine = candidates.filter((n) => n === taken || !GROUP_ORDER.some((o) => o !== k && existing[o] === n));
+                  const nameFree = !net?.[GROUPS[k].name];
                   return (
                     <div key={k} class={cx('rounded-lg border p-4', on ? 'border-accent/50 bg-subtle' : 'border-line')}>
                       <div class="flex items-center gap-3">
@@ -453,7 +540,6 @@ export function HomePlanPage() {
                         <Toggle
                           label={GROUPS[k].label}
                           checked={on}
-                          disabled={!!existing[k]}
                           onChange={(v) => {
                             const next = new Set(groups);
                             if (v) next.add(k);
@@ -462,18 +548,32 @@ export function HomePlanPage() {
                           }}
                         />
                       </div>
+                      {on && mine.length > 0 && (
+                        <Field label="Network" stacked>
+                          {(id) => (
+                            <select id={id} class="input" aria-label={`Network for ${GROUPS[k].label}`} value={taken ?? ''} onChange={(e) => setUse({ ...use, [k]: e.currentTarget.value })}>
+                              {(nameFree || !taken) && <option value="">A new network</option>}
+                              {mine.map((n) => (
+                                <option key={n} value={n}>
+                                  {networkLabel(n)} (yours already)
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </Field>
+                      )}
                       <div class="mt-3">
-                        <GroupFacts k={k} />
+                        <GroupFacts k={k} state={state} />
                       </div>
-                      {existing[k] && (
+                      {taken && (
                         <p class="mt-2 text-xs text-muted">
-                          <Pill>Yours already</Pill> your {networkLabel(existing[k]!)} network
+                          Its WiFi, devices and addresses stay as they are.
+                          {!!gapsOf[k]?.length && ' You can close what is open in step 3.'}
                         </p>
                       )}
                       {GROUPS[k].warn && <p class="mt-2 text-xs text-warn">{GROUPS[k].warn}</p>}
                       <More class="mt-2">
                         <p>{GROUPS[k].description}</p>
-                        {existing[k] && GROUPS[k].familyReaches && <p>netui uses your network as it is and makes sure your main network can reach it.</p>}
                       </More>
                     </div>
                   );
@@ -562,6 +662,44 @@ export function HomePlanPage() {
 
           {step === 'wifi' && (
             <div class="space-y-4">
+              {(Object.entries(existing) as [GroupKey, string][])
+                .filter(([k]) => gapsOf[k]?.length)
+                .map(([k, n]) => {
+                  const gaps = gapsOf[k]!;
+                  const closing = closedKinds(n, gaps, close);
+                  const sharesWith = (fw && zoneOfNetwork(fw, n)?.networks.filter((x) => x !== n && x !== `${n}6`)) || [];
+                  return (
+                    <Card key={n} title={`Close Off ${networkLabel(n)}`}>
+                      <p class="text-muted">
+                        {networkLabel(n)} lets through more than {GROUPS[k].label} should. Leave open what you need.
+                      </p>
+                      <div class="divide-y divide-line">
+                        {gaps.map((g) => {
+                          const { label, hint } = gapText(g, n, sharesWith);
+                          const waits = g.needsNetworks && !closing.has('networks');
+                          return (
+                            <ToggleRow
+                              key={g.kind}
+                              label={label}
+                              hint={
+                                g.locked === 'here'
+                                  ? `You opened netui through ${networkLabel(n)}. Open it from another network to close this.`
+                                  : g.locked === 'unknown'
+                                    ? `netui cannot tell which network you are on. Open it at the router’s address (http://${subnets.find((x) => x.network === 'lan')?.gateway ?? '192.168.1.1'}) to close this.`
+                                    : waits
+                                      ? `Only together with the other networks: ${networkLabel(n)} shares their firewall zone.`
+                                      : hint
+                              }
+                              checked={closing.has(g.kind)}
+                              disabled={!!g.locked || waits}
+                              onChange={(v) => setClose({ ...close, [gapKey(n, g.kind)]: v })}
+                            />
+                          );
+                        })}
+                      </div>
+                    </Card>
+                  );
+                })}
               {create.length > 0 && (
                 <Card title="WiFi for the New Groups">
                   {radios.length > 0 ? (
@@ -644,6 +782,7 @@ export function HomePlanPage() {
                     {[{ key: 'family' as const, network: 'lan', created: false, ssid: undefined as string | undefined }, ...plan.networks.map((n) => ({ key: n.key, network: n.network, created: n.created, ssid: n.ssid }))].map((n) => {
                       const Icon = GROUP_ICON[n.key];
                       const move = plan.moves.find((m) => m.network === n.network);
+                      const taken = plan.taken.find((t) => t.network === n.network);
                       const incoming = move ? [...move.wifi, ...move.ports.map((x) => x.client), ...move.manual, ...move.away] : [];
                       const staying = clients.filter((c) => c.network === n.network && !plan.moves.some((m) => m.network !== n.network && [...m.wifi, ...m.ports.map((x) => x.client), ...m.manual, ...m.away].includes(c))).length;
                       return (
@@ -656,7 +795,22 @@ export function HomePlanPage() {
                             {n.created ? <Pill tone="accent">New</Pill> : n.key !== 'family' ? <Pill>Yours already</Pill> : null}
                           </h3>
                           <div class="space-y-2 px-3 py-2.5">
-                            {n.key !== 'family' && <GroupFacts k={n.key} />}
+                            {n.key !== 'family' && <GroupFacts k={n.key} state={taken?.state} />}
+                            {taken?.left.map((x) => (
+                              <More key={x.title} label={`Still open: ${x.title}`}>
+                                <p>{x.detail}</p>
+                              </More>
+                            ))}
+                            {!!taken?.lost.length && (
+                              <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                                No longer covered by{' '}
+                                {taken.lost.map((x) => (
+                                  <Pill key={x} tone="warn">
+                                    {x}
+                                  </Pill>
+                                ))}
+                              </div>
+                            )}
                             {n.ssid && (
                               <div class="flex items-center gap-1.5 text-xs">
                                 <IconWifi size={13} class="text-muted" /> {n.ssid}
@@ -726,7 +880,9 @@ export function HomePlanPage() {
                   )}
                 </>
               )}
-              <p class="mt-3 text-xs text-muted">WiFi restarts once (about half a minute). You can undo it under Change History.</p>
+              <p class="mt-3 text-xs text-muted">
+                {create.length > 0 && radios.length > 0 && 'WiFi restarts once (about half a minute). '}You can undo it under Change History.
+              </p>
               <div class="mt-3 flex justify-between">
                 <Button onClick={() => setStep('wifi')}>Back</Button>
                 <Button variant="primary" disabled={!plan.ok || apply.busy || (!plan.ops.length && !plan.moves.length)} onClick={run}>

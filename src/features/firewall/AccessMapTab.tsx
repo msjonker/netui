@@ -1,6 +1,9 @@
 import { BlockedAttempts } from '../../components/BlockedAttempts';
 import { useMemo, useState } from 'preact/hooks';
+import { Link } from 'wouter-preact';
 import type { UciConfig } from '../../api/types';
+import type { UciOp } from '../../api/uci';
+import { getSession } from '../../api/ubus';
 import { useApply } from '../../api/useApply';
 import { AccessDiagram, AccessLegend, EdgeLabel } from '../../components/AccessDiagram';
 import { accessNodes, edgeKind, rowsOf } from '../../components/accessNodes';
@@ -36,7 +39,7 @@ import {
 } from '../../model/access';
 import { displayName, isOffline, type Client } from '../../model/clients';
 import { networkLabel, type Subnet } from '../../model/network';
-import { loadPurposes, savePurposes } from '../../model/purposes';
+import { allPurposes, forgetPurposes, loadPurposes, purposeOps, routerPurposes, savePurposes, type Purposes } from '../../model/purposes';
 import { PLAN } from './shared';
 
 // Firewall & Security > Access Map: who can start a connection to whom.
@@ -46,19 +49,37 @@ import { PLAN } from './shared';
 
 export type AccessTabLink = 'rules' | 'forwards' | 'policies' | 'filtering' | 'sharing';
 
-function usePurposes(): [Record<string, Purpose>, (network: string, p: Purpose | undefined) => void] {
-  const [p, setP] = useState(loadPurposes);
-  return [
-    p,
-    (network, purpose) => {
-      const next = { ...p };
-      if (purpose) next[network] = purpose;
-      else delete next[network];
-      setP(next);
-      savePurposes(next);
+/**
+ * What each network is for: the router's answer, and what was chosen on this
+ * page since. A choice shows its checks at once; it is kept in this browser
+ * until it is saved on the router, with the review like any other change.
+ */
+function usePurposes(fw: UciConfig) {
+  const [draft, setDraft] = useState<Record<string, Purpose | undefined>>({});
+  const saved = useMemo(() => routerPurposes(fw), [fw]);
+  const purposes = useMemo<Purposes>(
+    () => Object.fromEntries(Object.entries({ ...allPurposes(fw), ...draft }).filter(([, p]) => p)) as Purposes,
+    [fw, draft],
+  );
+  return {
+    purposes,
+    set: (network: string, purpose: Purpose | undefined) => {
+      setDraft({ ...draft, [network]: purpose });
+      forgetPurposes([network]);
+      if (purpose && !saved[network]) savePurposes({ ...loadPurposes(), [network]: purpose });
     },
-  ];
+    /** Ops that keep this network's answer on the router; none when it has it. */
+    saveOps: (network: string): UciOp[] =>
+      (Object.hasOwn(purposes, network) ? purposes[network] : undefined) === saved[network] ? [] : purposeOps(fw, network, Object.hasOwn(purposes, network) ? purposes[network] : undefined),
+    onSaved: (network: string) => {
+      forgetPurposes([network]);
+      setDraft((d) => Object.fromEntries(Object.entries(d).filter(([n]) => n !== network)));
+    },
+  };
 }
+
+/** Purposes Split Up My Network has a group for. */
+const PLANNED = new Set<Purpose>(['smart', 'guests', 'work', 'local']);
 
 function defaultFocus(ctx: AccessContext): Place {
   const nets = localNetworks(ctx);
@@ -254,7 +275,8 @@ function CheckIcon({ status }: { status: Check['status'] }) {
   );
 }
 
-function Checks({ network, ctx, purposes, setPurpose, onTab }: { network: string; ctx: AccessContext; purposes: Record<string, Purpose>; setPurpose: (n: string, p: Purpose | undefined) => void; onTab: (t: AccessTabLink) => void }) {
+function Checks({ network, ctx, marks, onTab }: { network: string; ctx: AccessContext; marks: ReturnType<typeof usePurposes>; onTab: (t: AccessTabLink) => void }) {
+  const { purposes } = marks;
   const apply = useApply();
   // Nothing is checked until someone says what the network is for: a guess (from
   // its name, say) with green ticks next to it would be comfort nobody asked for.
@@ -265,6 +287,9 @@ function Checks({ network, ctx, purposes, setPurpose, onTab }: { network: string
   const passed = scored.filter((c) => c.status === 'ok').length;
   const fixes = checks.filter((c) => c.fix && c.status === 'warn');
   const name = networkLabel(network);
+  const unsaved = getSession()?.readOnly ? [] : marks.saveOps(network);
+  // A fix takes an answer that is not on the router yet along.
+  const start = (ops: UciOp[], disruptive?: boolean) => void apply.start([...ops, ...unsaved], { ...PLAN, disruptive, onConfirmed: () => marks.onSaved(network) });
   return (
     <Card
       title="Checks"
@@ -290,7 +315,7 @@ function Checks({ network, ctx, purposes, setPurpose, onTab }: { network: string
           }
         >
           {(id) => (
-            <select id={id} class="input min-w-48" value={purpose ?? ''} onChange={(e) => setPurpose(network, (e.currentTarget.value || undefined) as Purpose | undefined)}>
+            <select id={id} class="input min-w-48" value={purpose ?? ''} onChange={(e) => marks.set(network, (e.currentTarget.value || undefined) as Purpose | undefined)}>
               <option value="">{purpose ? 'Not chosen (no checks)' : 'Choose…'}</option>
               {PURPOSES.filter((p) => p.value !== 'remote' || isTunnel(network, ctx)).map((p) => (
                 <option key={p.value} value={p.value}>
@@ -302,11 +327,28 @@ function Checks({ network, ctx, purposes, setPurpose, onTab }: { network: string
         </Field>
         </div>
         {fixes.length > 1 && (
-          <Button variant="primary" class="mt-8 ml-auto" disabled={apply.busy} onClick={() => void apply.start(fixes.flatMap((c) => c.fix!.ops), { ...PLAN, disruptive: true })}>
+          <Button variant="primary" class="mt-8 ml-auto" disabled={apply.busy} onClick={() => start(fixes.flatMap((c) => c.fix!.ops), true)}>
             Fix {fixes.length} Issues
           </Button>
         )}
       </div>
+      {(unsaved.length > 0 || (purpose && PLANNED.has(purpose) && network !== 'lan')) && (
+        <div class="mb-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+          {unsaved.length > 0 && (
+            <span class="inline-flex items-center gap-2">
+              Only in this browser so far
+              <Button class="h-7 px-2.5 text-xs" disabled={apply.busy} onClick={() => start([])}>
+                Save on the Router
+              </Button>
+            </span>
+          )}
+          {purpose && PLANNED.has(purpose) && network !== 'lan' && !getSession()?.readOnly && (
+            <Link href="/settings/networks/plan" class="text-accent hover:underline">
+              Set it up with Split Up My Network
+            </Link>
+          )}
+        </div>
+      )}
       {!purpose && (
         <p class="mt-2 rounded-lg border border-dashed border-line px-4 py-5 text-center text-muted">
           Not checked yet. Say what {name} is for, and netui compares the firewall with it: what should be blocked, what should be open,
@@ -332,7 +374,7 @@ function Checks({ network, ctx, purposes, setPurpose, onTab }: { network: string
                   variant={c.status === 'warn' ? 'primary' : 'secondary'}
                   class="h-8 shrink-0 px-3 text-xs"
                   disabled={apply.busy}
-                  onClick={() => void apply.start(c.fix!.ops, { ...PLAN, disruptive: c.fix!.disruptive })}
+                  onClick={() => start(c.fix!.ops, c.fix!.disruptive)}
                 >
                   {c.fix.label}
                 </Button>
@@ -551,7 +593,7 @@ export function AccessMapTab({
   const focus = valid(wanted) ? wanted : defaultFocus(ctx);
   const [selected, setSelected] = useState<string | undefined>();
   const [foldBlocked, setFoldBlocked] = useState(true);
-  const [purposes, setPurpose] = usePurposes();
+  const marks = usePurposes(fw);
   const v = useMemo(() => focusView(focus, ctx), [focus, ctx]);
 
   const left = accessNodes(v.incoming, 'in', clients, foldBlocked ? 3 : Infinity);
@@ -631,7 +673,7 @@ export function AccessMapTab({
       </div>
       <div class="grid items-start gap-4 xl:grid-cols-2">
         {side && rowKey && <EdgeDetail v={v} side={side} rowKey={rowKey} onTab={onTab} />}
-        {focus.kind === 'network' && <Checks network={focus.network} ctx={ctx} purposes={purposes} setPurpose={setPurpose} onTab={onTab} />}
+        {focus.kind === 'network' && <Checks network={focus.network} ctx={ctx} marks={marks} onTab={onTab} />}
         {focus.kind === 'device' && v.network && (
           <Card title="Network" icon={<IconNetwork size={15} />}>
             <p class="text-fg/80">

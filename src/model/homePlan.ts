@@ -7,26 +7,32 @@
 // WiFi device joins its group's WiFi (QR code), a wired one alone on a port
 // gets that port moved and needs its cable plugged in again (a wired device
 // never asks for a new address by itself).
+//
+// A group can also be a network that is there already: its WiFi, devices and
+// addresses stay, and what it lets through that the group should not is
+// closed where its owner agrees (groupNetwork.ts).
 
 import { addressUsers, keepAddressOps } from './addressUse';
 import type { UciConfig, UciValue } from '../api/types';
 import type { UciOp } from '../api/uci';
-import type { Purpose } from './access';
+import { isolationChecks, type AccessContext, type Purpose } from './access';
 import { approvalNetworkOps } from './approval';
 import { watchOps } from './blocked';
-import { clientKind, displayName, type Client } from './clients';
+import type { Client } from './clients';
+import { deviceList, isCamera, suggestGroup, type Assign, type GroupKey } from './deviceGroups';
 import { inSubnet } from '../lib/ip';
+import { closeOps, groupGaps, groupState, type Gap, type GapKind, type GroupState } from './groupNetwork';
 import type { Subnet } from './network';
 import { networkLabel } from './network';
 import { policyMatrix, zoneOfNetwork } from './policy';
 import { canAddVlan, takenVids, type Switch } from './ports';
+import { purposeOps, type Purposes } from './purposes';
+import { withOps } from './reconnect';
 import { discoveryFor, discoveryOps, sharesOf, type Share } from './sharing';
 import { createNetworksOps, validateNewNetwork, type NewNetworkDraft } from './vlans';
 import { newWlanDraft, wifiKeyFits, wlanOps } from './wifi';
 
-export type GroupKey = 'guests' | 'smart' | 'cameras' | 'work';
-/** 'stay': leave the device on the network it is on. */
-export type Assign = 'stay' | 'family' | GroupKey;
+export { deviceList, isCamera, suggestGroup, type Assign, type GroupKey };
 
 export interface GroupInfo {
   key: GroupKey;
@@ -45,6 +51,8 @@ export interface GroupInfo {
   familyReaches: boolean;
   /** WiFi devices on it cannot reach each other. */
   isolateClients: boolean;
+  /** Your other networks may not reach it either. */
+  closedIn?: boolean;
 }
 
 export const GROUPS: Record<GroupKey, GroupInfo> = {
@@ -94,26 +102,11 @@ export const GROUPS: Record<GroupKey, GroupInfo> = {
     internet: true,
     familyReaches: false,
     isolateClients: false,
+    closedIn: true,
   },
 };
 
 export const GROUP_ORDER: GroupKey[] = ['smart', 'cameras', 'guests', 'work'];
-
-/** Where a device probably belongs, from its name and maker; undefined for routers and switches. */
-export function suggestGroup(c: Client): Exclude<Assign, 'stay'> | undefined {
-  switch (clientKind(c)) {
-    case 'tv':
-    case 'speaker':
-    case 'iot':
-      return 'smart';
-    case 'camera':
-      return 'cameras';
-    case 'network':
-      return undefined;
-    default:
-      return 'family';
-  }
-}
 
 /** Names people give these networks themselves. */
 const ALIASES: Record<GroupKey, string[]> = {
@@ -140,14 +133,23 @@ export function defaultAssign(c: Client, existing: Partial<Record<GroupKey, stri
   return here ?? 'stay';
 }
 
-/** A camera or doorbell, by its name or maker. */
-export const isCamera = (c: Client): boolean => suggestGroup(c) === 'cameras';
-
-/** A group's network that is already there: marked for that purpose on the Access Map, or by its name. */
-export function existingGroup(key: GroupKey, network: UciConfig, purposes: Record<string, Purpose>): string | undefined {
+/** A group's network that is already there: marked for that purpose, or by its name when it is not marked for another. */
+export function existingGroup(key: GroupKey, network: UciConfig, purposes: Purposes): string | undefined {
   const g = GROUPS[key];
-  const marked = Object.entries(purposes).find(([n, p]) => p === g.purpose && network[n]?.['.type'] === 'interface')?.[0];
-  return marked ?? ALIASES[key].find((n) => network[n]?.['.type'] === 'interface');
+  const there = (n: string) => n !== 'lan' && network[n]?.['.type'] === 'interface';
+  const marked = Object.entries(purposes).find(([n, p]) => p === g.purpose && there(n))?.[0];
+  return marked ?? ALIASES[key].find((n) => there(n) && !Object.hasOwn(purposes, n));
+}
+
+/** Closed unless the owner says no; the internet only when asked for: a camera that works through an app would stop. */
+export const closesByDefault = (kind: GapKind): boolean => kind !== 'internet';
+export const gapKey = (network: string, kind: GapKind): string => `${network}:${kind}`;
+
+/** Which gaps of a group's network the plan closes. */
+export function closedKinds(network: string, gaps: Gap[], choice: Record<string, boolean>): Set<GapKind> {
+  const on = (g: Gap) => !g.locked && (choice[gapKey(network, g.kind)] ?? closesByDefault(g.kind));
+  const networks = gaps.some((g) => g.kind === 'networks' && on(g));
+  return new Set(gaps.filter((g) => on(g) && (!g.needsNetworks || networks)).map((g) => g.kind));
 }
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -192,6 +194,26 @@ export interface HomePlanInput {
   ssids?: string[];
   /** Adopted access points' MACs. */
   aps: string[];
+  /** What each network is for, as far as anyone said. */
+  purposes?: Purposes;
+  /** What the Access Map knows besides the configs here (uplinks, services' own rules). */
+  access?: AccessContext;
+  /** The network this browser reaches the router through, when known. */
+  uiNetwork?: string;
+  /** Gaps on the networks already there to close or leave (gapKey); the rest as closesByDefault says. */
+  close?: Record<string, boolean>;
+}
+
+/** A network that was there already, after the plan. */
+export interface TakenNetwork {
+  key: GroupKey;
+  network: string;
+  closes: Gap[];
+  state: GroupState;
+  /** What the Access Map's checks still find: left by choice, or allowed by a rule. */
+  left: { title: string; detail: string }[];
+  /** Blocks of the zone it leaves, which no longer cover it. */
+  lost: string[];
 }
 
 export interface PlannedNetwork {
@@ -220,7 +242,7 @@ export interface Move {
 }
 
 export type HomePlan =
-  | { ok: true; ops: UciOp[]; networks: PlannedNetwork[]; moves: Move[]; purposes: Record<string, Purpose>; /** Groups the main network is given a way to by this plan. */ reached: GroupKey[] }
+  | { ok: true; ops: UciOp[]; networks: PlannedNetwork[]; moves: Move[]; purposes: Record<string, Purpose>; /** Groups the main network is given a way to by this plan. */ reached: GroupKey[]; /** The networks that were there already. */ taken: TakenNetwork[] }
   | { ok: false; error: string };
 
 /** Free VLAN IDs and subnets for new networks: 20, 30, ... and 192.168.<id>.0/24 where free. */
@@ -329,9 +351,24 @@ export function planHome(p: HomePlanInput): HomePlan {
     } else m.manual.push(c);
   }
 
+  // Networks that were there already: closed where the group should be, before
+  // anything else looks at the firewall. (Always from the whole list of ops:
+  // new sections have placeholder names until the router gives them theirs.)
+  const access: AccessContext = { ...(p.access ?? { subnets: p.subnets, clients: p.clients }), network: p.network, wireless: p.wireless, dhcp: p.dhcp, fw: p.firewall };
   const ops: UciOp[] = [];
-  ops.push(...createNetworksOps(drafts, { sw: p.sw, network: p.network, firewall: p.firewall, wireless: p.wireless, natives }));
-  if (drafts.length && !ops.length) return { ok: false, error: 'The switch has no room for more networks.' };
+  const taken: Omit<TakenNetwork, 'state' | 'left'>[] = [];
+  let firewall = p.firewall;
+  for (const [k, network] of Object.entries(p.existing) as [GroupKey, string][]) {
+    const gaps = groupGaps(network, GROUPS[k], access, p.uiNetwork);
+    const kinds = closedKinds(network, gaps, p.close ?? {});
+    const closed = closeOps(network, GROUPS[k], kinds, { fw: firewall, access });
+    ops.push(...closed.ops);
+    firewall = withOps(p.firewall, 'firewall', ops);
+    taken.push({ key: k, network, closes: gaps.filter((g) => kinds.has(g.kind)), lost: closed.lost });
+  }
+
+  ops.push(...createNetworksOps(drafts, { sw: p.sw, network: p.network, firewall, wireless: p.wireless, natives }));
+  if (drafts.length && !ops.some((o) => o.config === 'network')) return { ok: false, error: 'The switch has no room for more networks.' };
 
   // WiFi for each new group, on every radio of this router.
   const planned: PlannedNetwork[] = [];
@@ -354,7 +391,7 @@ export function planHome(p: HomePlanInput): HomePlan {
   const reached: GroupKey[] = [];
   let n = 1;
   const share = (k: GroupKey, network: string, zone: string, subnet?: string) => {
-    while (p.firewall[`netui_share_all_${n}`]) n++;
+    while (firewall[`netui_share_all_${n}`]) n++;
     const section = `netui_share_all_${n++}`;
     const name = `${networkLabel('lan')} can reach everything on ${GROUPS[k].label}`;
     const values: Record<string, UciValue> = { name, src: lanZone.name, dest: zone, proto: 'all', target: 'ACCEPT', ...(subnet ? { dest_ip: [subnet] } : {}) };
@@ -363,27 +400,27 @@ export function planHome(p: HomePlanInput): HomePlan {
     reached.push(k);
   };
   for (const k of p.create.filter((k) => GROUPS[k].familyReaches)) share(k, GROUPS[k].name, GROUPS[k].name);
-  const matrix = policyMatrix(p.firewall, undefined, p.network);
+  const matrix = policyMatrix(firewall, undefined, p.network);
   for (const [k, network] of Object.entries(p.existing) as [GroupKey, string][]) {
     if (!GROUPS[k].familyReaches) continue;
-    const zone = zoneOfNetwork(p.firewall, network);
+    const zone = zoneOfNetwork(firewall, network);
     // (The same zone as the main network: its forward policy is not this plan's to change.)
     if (!zone || zone.name === lanZone.name || zone.internet) continue;
     if (matrix.cell(lanZone.name, zone.name).verdict === 'allow') continue;
     const sn = p.subnets.find((x) => x.network === network);
-    const has = sharesOf(p.firewall, p.subnets).some((x) => x.enabled && x.verb === 'all' && x.srcZone === lanZone.name && x.destZone === zone.name && x.src.kind === 'network' && x.src.network === 'lan' && x.dest.kind === 'network' && x.dest.network === network);
+    const has = sharesOf(firewall, p.subnets).some((x) => x.enabled && x.verb === 'all' && x.srcZone === lanZone.name && x.destZone === zone.name && x.src.kind === 'network' && x.src.network === 'lan' && x.dest.kind === 'network' && x.dest.network === network);
     if (has) continue;
     // A zone with more networks than this one: the rule names the subnet.
     share(k, network, zone.name, zone.networks.length > 1 && sn ? `${sn.address}/${sn.prefix}` : undefined);
   }
   if (p.relay && shares.length) {
     // The relay's rules need the new zones: as they will be once applied.
-    const future: UciConfig = { ...p.firewall };
+    const future: UciConfig = { ...firewall };
     for (const d of drafts) {
       future[`_new_${d.name}`] = { '.name': `_new_${d.name}`, '.type': 'zone', '.anonymous': true, '.index': 9999, name: d.name, network: [d.name], input: 'REJECT' } as never;
     }
     const ctx = { fw: future, subnets: p.subnets, clients: p.clients };
-    ops.push(...discoveryOps(future, discoveryFor([...sharesOf(p.firewall, p.subnets), ...shares], ctx)));
+    ops.push(...discoveryOps(future, discoveryFor([...sharesOf(firewall, p.subnets), ...shares], ctx)));
   }
   if (p.approval) {
     // Also what this plan moves to the main network: it must not arrive there as "new".
@@ -396,14 +433,27 @@ export function planHome(p: HomePlanInput): HomePlan {
   // along when it gets a fixed address on the new network.
   if (p.dhcp) for (const m of moves.values()) for (const x of m.breaks) if (!x.client.reservation?.ip) ops.push(...keepAddressOps(x.client, p.dhcp));
 
-  const purposes: Record<string, Purpose> = { lan: 'trusted' };
+  // What each network is for, kept on the router. What someone chose for the main one stays.
+  const purposes: Purposes = { lan: p.purposes?.lan ?? 'trusted' };
   for (const k of p.create) purposes[GROUPS[k].name] = GROUPS[k].purpose;
-  return { ok: true, ops: dedupe(ops), networks: planned, moves: [...moves.values()], purposes, reached };
-}
+  for (const [k, network] of Object.entries(p.existing) as [GroupKey, string][]) purposes[network] = GROUPS[k].purpose;
+  for (const [network, purpose] of Object.entries(purposes)) ops.push(...purposeOps(p.firewall, network, purpose));
 
-/** "Living room TV, speaker and 3 more" */
-export function deviceList(cs: Client[], max = 3): string {
-  const names = cs.map(displayName);
-  if (names.length <= max) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
-  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
+  const all = dedupe(ops);
+  const after: AccessContext = { ...access, fw: withOps(p.firewall, 'firewall', all), network: withOps(p.network, 'network', all) };
+  return {
+    ok: true,
+    ops: all,
+    networks: planned,
+    moves: [...moves.values()],
+    purposes,
+    reached,
+    taken: taken.map((t) => ({
+      ...t,
+      state: groupState(t.network, after),
+      left: isolationChecks(t.network, GROUPS[t.key].purpose, after, { purposes: { ...p.purposes, ...purposes } })
+        .filter((c) => c.status === 'warn')
+        .map(({ title, detail }) => ({ title, detail })),
+    })),
+  };
 }

@@ -228,6 +228,8 @@ export function deleteNetworkOps(
       ops.push(...diffSection('firewall', z['.name'], z, { network: rest }));
     }
   }
+  // What it was for (model/purposes.ts) goes with it.
+  for (const s of sectionsOfType(firewall, 'netui_purpose')) if (str(s.network) === id) ops.push({ op: 'delete', config: 'firewall', section: s['.name'] });
   // Lists of networks in netui's own sections: a network made later under the
   // same name must not find approval on, say, with nobody having turned it on.
   for (const name of ['netui_approval', 'netui_discovery']) {

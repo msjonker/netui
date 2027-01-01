@@ -119,6 +119,7 @@ const TYPE_LABEL: Record<string, string> = {
   netui_watch: 'Count of blocked attempts',
   netui_approval: 'Approval of new devices',
   netui_discovery: 'Discovery relay',
+  netui_purpose: 'Network purpose',
   perm_rule: 'UPnP permission',
   include: 'Firewall script',
 };

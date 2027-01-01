@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { EdgeLabel, EdgeMark } from './AccessDiagram';
 import type { EdgeKind } from './AccessDiagram';
-import { IconBlock, IconCheckCircle, IconChevronRight } from './icons';
+import { IconBlock, IconCheckCircle, IconChevronRight, IconWarning } from './icons';
 import { cx } from './ui';
 
 // Small visual pieces for "who may do what": said with a mark and two or
@@ -9,17 +9,19 @@ import { cx } from './ui';
 // same arrow styles and labels). The sentence, where one is still needed,
 // goes behind More.
 
-/** One thing that is allowed (check), not allowed (barred) or only partly (half). */
-export function Can({ ok, children, title }: { ok: boolean | 'partly'; children: ComponentChildren; title?: string }) {
+/** One thing that is allowed (check), not allowed (barred) or only partly (half); `unwanted`: allowed, and it should not be. */
+export function Can({ ok, unwanted, children, title }: { ok: boolean | 'partly'; unwanted?: boolean; children: ComponentChildren; title?: string }) {
   return (
     <span
       title={title}
       class={cx(
         'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs whitespace-nowrap',
-        ok === true ? 'border-line text-fg' : ok === 'partly' ? 'border-warn/50 text-fg' : 'border-dashed border-line text-muted',
+        ok === true ? (unwanted ? 'border-warn/50 text-warn' : 'border-line text-fg') : ok === 'partly' ? 'border-warn/50 text-fg' : 'border-dashed border-line text-muted',
       )}
     >
-      {ok === true ? (
+      {ok === true && unwanted ? (
+        <IconWarning size={13} />
+      ) : ok === true ? (
         <IconCheckCircle size={13} class="text-ok" />
       ) : ok === 'partly' ? (
         <span class="grid size-3.5 place-items-center rounded-full bg-warn text-[9px] font-bold text-surface" aria-hidden="true">

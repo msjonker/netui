@@ -422,9 +422,20 @@ in four steps. Pick groups:
 
 netui then suggests where each device goes from its name and maker; change any
 it got wrong. Cameras are suggested for Smart Home, because most need the
-internet; move one to Cameras yourself when it does not. A network you already
-made for one of these (an "IoT" network, say) is used, and netui makes sure
-your main network can reach it. Give the WiFi a name (each group gets "<name> Guests"
+internet; move one to Cameras yourself when it does not.
+
+**You already have a network for one of these** (an "IoT" network, say)?
+Choose it under *Network* on the group's card instead of *A new network*: its
+WiFi name, password, devices and addresses stay as they are. The marks on the
+card show what that network lets through now, and step 3 offers to close what
+the group should not have: reaching your main network, or the router's
+settings. Turn a switch off to leave something open, for a TV that plays
+files from your computer, say. A network that shares a firewall zone with
+others gets one of its own. To close the router's settings, open netui by the
+router's address (not by name) and from another network, so you cannot lock
+yourself out. What stays open is named in the review.
+
+Give the WiFi a name (each group gets "<name> Guests"
 and so on) and check the passwords. If your phone should still find the TV
 after the split, install the **Discovery Relay** on that step. netui can also
 move a wired device that is alone on one of the router's ports with its port,

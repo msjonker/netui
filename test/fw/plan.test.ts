@@ -7,7 +7,11 @@ import { expect, it } from 'vitest';
 import type { UciConfig, UciSection } from '../../src/api/types';
 import { dev, INTERNET, net, pathBetween, THE_ROUTER, type AccessContext, type Opening, type Path, type Place } from '../../src/model/access';
 import type { Client } from '../../src/model/clients';
+import { closeOps } from '../../src/model/groupNetwork';
+import { GROUPS } from '../../src/model/homePlan';
 import type { Subnet } from '../../src/model/network';
+import { purposeOps } from '../../src/model/purposes';
+import { withOps } from '../../src/model/reconnect';
 import { ip, mac, SCENARIOS, type Row, type Scenario } from './scenarios';
 
 const WAN = { router: '203.0.113.1', host: '203.0.113.2' };
@@ -203,10 +207,49 @@ function plan(sc: Scenario) {
   };
 }
 
+/**
+ * Split Up My Network taking a network out of the LAN's zone: what its own
+ * ops leave, loaded and probed like the rest. Its addresses' port forward and
+ * its device's block have to go with it.
+ */
+function takenNetwork(): Scenario {
+  const networks = { lan: ['pc', 'nas'], iot: ['tv', 'plug'], lab: ['box'] };
+  const rows: Row[] = [
+    ['@defaults', 'defaults', { input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }],
+    ['z_lan', 'zone', { name: 'lan', network: ['lan', 'iot'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT' }],
+    ['z_wan', 'zone', { name: 'wan', network: ['wan'], input: 'REJECT', output: 'ACCEPT', forward: 'DROP', masq: '1' }],
+    ['z_lab', 'zone', { name: 'lab', network: ['lab'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }],
+    ['f_lan_wan', 'forwarding', { src: 'lan', dest: 'wan' }],
+    ['f_lan_lab', 'forwarding', { src: 'lan', dest: 'lab' }],
+    ['tv_forward', 'redirect', { name: 'tv', target: 'DNAT', src: 'wan', dest: 'lan', proto: 'tcp', src_dport: '8443', dest_ip: ip(1, 0), dest_port: '443' }],
+    ['nas_forward', 'redirect', { name: 'nas', target: 'DNAT', src: 'wan', dest: 'lan', proto: 'tcp', src_dport: '9443', dest_ip: ip(0, 1), dest_port: '443' }],
+    ['plug_block', 'rule', { name: 'plug', src: 'lan', dest: 'wan', src_mac: [mac(1, 1)], proto: 'all', target: 'REJECT' }],
+  ];
+  const fw = config(rows);
+  const clients: Client[] = Object.entries(networks).flatMap(([network, hs], i) => hs.map((name, h) => ({ mac: mac(i, h), name, ip: ip(i, h), network, randomMac: false })));
+  const subnets: Subnet[] = Object.keys(networks).map((network, i) => ({ network, address: `10.9.${i + 1}.0`, prefix: 24, gateway: `10.9.${i + 1}.1` }));
+  const { ops } = closeOps('iot', GROUPS.smart, new Set(['networks', 'router']), { fw, access: { fw, subnets, clients } });
+  const after = withOps(fw, 'firewall', [
+    ...ops,
+    { op: 'add', config: 'firewall', type: 'rule', name: 'netui_share_all_1', values: { name: 'share', src: 'lan', dest: 'iot', proto: 'all', target: 'ACCEPT' } },
+    ...purposeOps(fw, 'iot', 'smart'),
+  ]);
+  const ctx: AccessContext = { fw: after, subnets, clients };
+  for (const n of ['lan', 'lab']) expect(pathBetween(net('iot'), net(n), ctx).level, `iot -> ${n}`).toBe('none');
+  expect(pathBetween(net('lan'), net('iot'), ctx).level).toBe('all');
+  return {
+    name: 'taken-network',
+    networks,
+    firewall: Object.values(after)
+      .sort((a, b) => a['.index'] - b['.index'])
+      .map((x) => [x['.anonymous'] ? '@x' : x['.name'], x['.type'], Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith('.'))) as Row[2]]),
+  };
+}
+
 it('writes the plan', () => {
   const places: Place[] = [INTERNET];
   expect(places).toHaveLength(1);
-  const all = SCENARIOS.map(plan);
+  const all = [...SCENARIOS, takenNetwork()].map(plan);
   mkdirSync('out/fw', { recursive: true });
   writeFileSync('out/fw/plan.json', JSON.stringify(all, null, 1));
   for (const p of all) expect(p.probes.length, p.name).toBeGreaterThan(20);

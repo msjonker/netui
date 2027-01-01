@@ -76,8 +76,9 @@ OpenWrt 24.10, a router without internet access or adding access points, see
 - **Guests, gadgets and cameras kept apart, in a few steps.** Split Up My
   Network sorts your devices into groups (a guess from their names and
   makers, yours to change), then makes a network and WiFi for each group in
-  one change and walks you through moving the devices. Your phone still
-  reaches the TV and the speaker; they cannot reach your computers.
+  one change and walks you through moving the devices. A network you already
+  have can be one of the groups, with its WiFi and devices as they are. Your
+  phone still reaches the TV and the speaker; they cannot reach your computers.
 - **Share one thing across networks.** Pick two devices, see on an arrow
   whether one can reach the other and why, and allow just casting, printing
   or shared folders. Blocks always win over shares.

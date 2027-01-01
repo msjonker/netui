@@ -58,6 +58,28 @@ describe('Access Map', () => {
     expect(Object.values(router.configs.firewall!).filter((s) => s['.type'] === 'forwarding' && s.src === 'lan')).toEqual([]);
   });
 
+  it('keeps what a network is for on the router, for every browser', async () => {
+    const view = renderApp('#/settings/security/access/network:lan');
+    await screen.findByLabelText('What is LAN for?');
+    expect(screen.queryByRole('button', { name: 'Save on the Router' })).toBeNull();
+    pick(document.body, 'What is LAN for?', 'trusted');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save on the Router' }));
+    await applyReviewed();
+    expect(router.configs.firewall!.netui_purpose_lan).toMatchObject({ '.type': 'netui_purpose', network: 'lan', purpose: 'trusted' });
+    expect(localStorage.getItem('netui.networkPurposes')).toBe('{}');
+    view.unmount();
+
+    // Another browser, with an old answer of its own: the router's counts.
+    localStorage.setItem('netui.networkPurposes', '{"lan":"guests"}');
+    renderApp('#/settings/security/access/network:lan');
+    expect(await screen.findByLabelText('What is LAN for?')).toHaveProperty('value', 'trusted');
+    expect(screen.queryByRole('button', { name: 'Save on the Router' })).toBeNull();
+    pick(document.body, 'What is LAN for?', '');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save on the Router' }));
+    await applyReviewed();
+    expect(router.configs.firewall!.netui_purpose_lan).toBeUndefined();
+  }, 20_000);
+
   it('shows nothing for a name from a link that is not one of this router\'s networks or devices', async () => {
     for (const hash of ['network:LAN', 'router', 'network:__proto__', 'network:constructor', '%25']) {
       const view = renderApp(`#/settings/security/access/${hash}`);

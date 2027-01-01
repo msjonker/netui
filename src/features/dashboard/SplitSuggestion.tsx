@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import { getSession } from '../../api/ubus';
-import { deviceList, suggestGroup } from '../../model/homePlan';
+import { deviceList, suggestGroup } from '../../model/deviceGroups';
 import { useClients, useSwitch } from '../../model/hooks';
 import { canAddVlan, editView } from '../../model/ports';
 import { Banner } from '../../components/ui';
