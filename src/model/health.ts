@@ -521,7 +521,8 @@ function subnetClash(fw: UciConfig, network: UciConfig, ifaces: InterfaceDump): 
   const wan = wanNetworks(fw, network);
   const local = localSubnets(network, fw, ifaces);
   const taken = attachedSubnets(local, ifaces);
-  const free = [50, 60, 70, 80, 90].map((n) => `192.168.${n}.1`).find((a) => !taken.some((t) => inSubnet(a, t.address, Math.min(t.prefix, 24))));
+  // (The other private ranges are for a connection that covers all of 192.168.x.x.)
+  const free = [...[50, 60, 70, 80, 90].map((n) => `192.168.${n}.1`), '10.20.30.1', '172.20.30.1'].find((a) => !taken.some((t) => inSubnet(a, t.address, Math.min(t.prefix, 24))));
   for (const i of ifaces.interface.filter((x) => x.up && wan.has(x.interface))) {
     // A single address (PPPoE, a VPN service) brings no route to a subnet.
     const a = i['ipv4-address']?.find((x) => x.mask < 31);
@@ -533,7 +534,7 @@ function subnetClash(fw: UciConfig, network: UciConfig, ifaces: InterfaceDump): 
         id: `subnet-clash:${i.interface}>${l.network}`,
         severity: 'warn',
         title: `${w} and ${n} use the same addresses`,
-        detail: `${w} got ${a.address} (${networkAddress(a.address, a.mask)}/${a.mask}), and ${n} is ${l.address}/${l.prefix}. The router looks for the addresses they share on one side only, so the router in front, and name lookups through it, may not answer and the internet can fail. Give ${n} other addresses${free ? `, for example ${free}` : ''}.`,
+        detail: `${w} got ${a.address} (${networkAddress(a.address, a.mask)}/${a.mask}), and ${n} is ${l.address}/${l.prefix}. Websites may not open: name lookups (DNS) through the router in front can fail, because this router looks for the addresses they share on one side only. Give ${n} other addresses${free ? `, for example ${free}` : ''}.`,
         link: { href: '/settings/networks', label: 'Change Addresses' },
       });
     }

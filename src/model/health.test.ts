@@ -363,6 +363,16 @@ describe('the internet connection on the addresses of a local network', () => {
     expect(ids(withIfaces(LAN, iface('wan', '192.168.200.5', 16)))).toEqual(['subnet-clash:wan>lan']);
   });
 
+  it('suggests another private range when the connection covers all of 192.168.x.x', () => {
+    const detail = (...others: unknown[]) => find(withIfaces(LAN, iface('wan', '192.168.200.5', 16), ...others), 'subnet-clash:wan>lan')!.detail;
+    expect(detail()).toMatch(/for example 10\.20\.30\.1\.$/);
+    expect(detail(iface('wanb', '10.4.5.6', 8))).toMatch(/for example 172\.20\.30\.1\.$/);
+  });
+
+  it('names the symptom: websites that do not open', () => {
+    expect(find(withIfaces(LAN, iface('wan', '192.168.1.30')), 'subnet-clash:wan>lan')!.detail).toContain('Websites may not open: name lookups (DNS)');
+  });
+
   it('says nothing for other addresses, a single address, or a connection that is down', () => {
     expect(ids(withIfaces(LAN, iface('wan', '192.168.0.30')))).toEqual([]);
     expect(ids(withIfaces(LAN, iface('wan', '192.168.1.30', 32)))).toEqual([]);
