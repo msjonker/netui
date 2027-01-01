@@ -602,7 +602,7 @@ before adoption, Forget it with **Put back its settings** first, or run
 Push a tag: `git tag v0.8.2 && git push origin v0.8.2`. The Release workflow
 tests and builds the UI, packages it with the official OpenWrt SDK images
 (`.apk` from 25.12, `.ipk` from 24.10) and publishes both. Locally:
-`npm run build && npm run package x86-64-openwrt-25.12 0.8.2` (needs Docker).
+`npm run build && npm run package x86-64-25.12.6 0.8.2` (needs Docker).
 
 ## Develop
 

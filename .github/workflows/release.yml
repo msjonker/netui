@@ -58,8 +58,8 @@ jobs:
       matrix:
         # netui is PKGARCH:=all: the SDK release only picks the format.
         sdk:
-          - x86-64-openwrt-25.12 # .apk, OpenWrt 25.x and snapshots
-          - x86-64-openwrt-24.10 # .ipk, OpenWrt 24.10
+          - x86-64-25.12.6 # .apk, OpenWrt 25.x and snapshots
+          - x86-64-24.10.8 # .ipk, OpenWrt 24.10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
