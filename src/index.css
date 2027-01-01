@@ -15,7 +15,7 @@
   --line: #e1e4e9;
   --line-strong: #c9ced6;
   --fg: #12151b;
-  --logo: url(/logo-light.webp);
+  --logo: url(/logo-light.svg);
   /* Secondary text dark enough to read at a glance (5.9:1 on white). */
   --muted: #5a6270;
   --faint: #959ca8;
@@ -72,7 +72,7 @@
   --port-panel: #1f2228;
   --port-socket: #30343c;
   --port-hole: rgb(0 0 0 / 0.6);
-  --logo: url(/logo-dark.webp);
+  --logo: url(/logo-dark.svg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -103,7 +103,7 @@
     --port-panel: #1f2228;
     --port-socket: #30343c;
     --port-hole: rgb(0 0 0 / 0.6);
-    --logo: url(/logo-dark.webp);
+    --logo: url(/logo-dark.svg);
   }
 }
 

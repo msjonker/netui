@@ -136,7 +136,7 @@ export function Shell({
         class="fixed inset-x-0 bottom-0 z-30 flex h-14 shrink-0 items-center justify-around border-t border-line bg-rail px-1 md:static md:h-auto md:w-14 md:flex-col md:justify-start md:gap-1 md:border-t-0 md:border-r md:px-0 md:py-2.5"
       >
         <Link href="/" aria-label="netui home" class="mb-3 hidden md:block">
-          <img src={`${import.meta.env.BASE_URL}logo-mark.webp`} alt="" width={44} height={21} class="mx-auto mt-1.5" />
+          <img src={`${import.meta.env.BASE_URL}logo-mark.svg`} alt="" width={44} height={21} class="mx-auto mt-1.5" />
         </Link>
         {NAV.map(({ href, label, icon: Icon, match }) => (
           <RailLink key={href} href={href} label={label} active={match(path)}>
