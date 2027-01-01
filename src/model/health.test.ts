@@ -334,6 +334,49 @@ describe('runChecks', () => {
   });
 });
 
+describe('the internet connection on the addresses of a local network', () => {
+  const network = {
+    lan: section('lan', 'interface', { proto: 'static', ipaddr: '192.168.1.1/24' }),
+    wan: section('wan', 'interface', { proto: 'dhcp' }),
+    wanb: section('wanb', 'interface', { proto: 'dhcp' }),
+  };
+  const iface = (name: string, address: string, mask = 24, up = true) => ({ interface: name, up, 'ipv4-address': [{ address, mask }], route: [] });
+  const withIfaces = (...interfaces: unknown[]) => {
+    const fw = values(wrxFirewall);
+    fw.cfg03dc81!.network = ['wan', 'wan6', 'wanb'];
+    return input({ firewall: fw, network, ifaces: { interface: interfaces } as never });
+  };
+  const LAN = iface('lan', '192.168.1.1');
+
+  it('says so for the WAN and for WAN2, with addresses that are free', () => {
+    const f = find(withIfaces(LAN, iface('wan', '192.168.1.30')), 'subnet-clash:wan>lan')!;
+    expect(f).toMatchObject({ severity: 'warn', title: 'WAN and LAN use the same addresses', link: { href: '/settings/networks' } });
+    expect(f.detail).toMatch(/^WAN got 192\.168\.1\.30 \(192\.168\.1\.0\/24\), and LAN is 192\.168\.1\.0\/24\./);
+    expect(f.detail).toMatch(/for example 192\.168\.50\.1\.$/);
+    // A repeater on a neighbor's WiFi, while WAN1 is on the suggested addresses.
+    const i = withIfaces(LAN, iface('wan', '192.168.50.2'), iface('wanb', '192.168.1.77'));
+    expect(ids(i)).toEqual(['subnet-clash:wanb>lan']);
+    expect(find(i, 'subnet-clash:wanb>lan')!.detail).toMatch(/for example 192\.168\.60\.1\.$/);
+  });
+
+  it('counts a larger subnet that holds the local one', () => {
+    expect(ids(withIfaces(LAN, iface('wan', '192.168.200.5', 16)))).toEqual(['subnet-clash:wan>lan']);
+  });
+
+  it('says nothing for other addresses, a single address, or a connection that is down', () => {
+    expect(ids(withIfaces(LAN, iface('wan', '192.168.0.30')))).toEqual([]);
+    expect(ids(withIfaces(LAN, iface('wan', '192.168.1.30', 32)))).toEqual([]);
+    expect(ids(withIfaces(LAN, iface('wan', '192.168.1.30', 24, false)))).toEqual([]);
+    expect(ids(withIfaces(iface('lan', '192.168.1.1', 24, false), iface('wan', '192.168.1.30')))).toEqual([]);
+  });
+
+  it('is only ticked off when the live addresses are known', () => {
+    const checked = (i: HealthInput) => runChecks(i).some((c) => c.id === 'subnet-clash');
+    expect(checked(withIfaces(LAN))).toBe(true);
+    expect(checked(input({ network }))).toBe(false);
+  });
+});
+
 describe('updates', () => {
   const fw = () => structuredClone((wrxFirewall as UciGet).values);
   const DAY = 86400;
