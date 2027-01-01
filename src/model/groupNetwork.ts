@@ -16,7 +16,7 @@
 import type { UciConfig, UciSection, UciValue } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import { inSubnet, parseCidr } from '../lib/ip';
-import { INTERNET, isTunnel, localNetworks, net, pathBetween, THE_ROUTER, type AccessContext, type Level } from './access';
+import { INTERNET, isTunnel, localNetworks, net, pathBetween, THE_ROUTER, wideOpen, type AccessContext, type Level, type Place } from './access';
 import { networkLabel } from './network';
 import { essentialInputOps, internetZone, policyMatrix, ROUTER, zoneList, type Zone } from './policy';
 import { withOps } from './reconnect';
@@ -70,11 +70,12 @@ const isOn = (s: UciSection) => bool(s.enabled, true);
 const main = net('lan');
 
 export function groupState(network: string, ctx: AccessContext): GroupState {
-  return {
-    internet: pathBetween(net(network), INTERNET, ctx).level,
-    youReach: pathBetween(main, net(network), ctx).level,
-    reachesYou: pathBetween(net(network), main, ctx).level,
+  // ("All" also where a rule closes a port or two: the marks say yes or no, and "partly" is for a share.)
+  const level = (from: Place, to: Place): Level => {
+    const p = pathBetween(from, to, ctx);
+    return wideOpen(p) ? 'all' : p.level;
   };
+  return { internet: level(net(network), INTERNET), youReach: level(main, net(network)), reachesYou: level(net(network), main) };
 }
 
 /** Networks that can be taken for a group: local, not the main one, not a tunnel. */
@@ -93,13 +94,13 @@ function openings(network: string, g: GroupRules, ctx: AccessContext): Partial<R
   const others = localNetworks(ctx).filter((n) => n !== network);
   const out: Partial<Record<GapKind, string[]>> = {};
   if (!zonesOf(ctx.fw, network).length) out.zone = [];
-  const reach = others.filter((n) => pathBetween(me, net(n), ctx).level === 'all');
+  const reach = others.filter((n) => wideOpen(pathBetween(me, net(n), ctx)));
   if (reach.length) out.networks = reach;
   if (g.closedIn) {
-    const from = others.filter((n) => pathBetween(net(n), me, ctx).level === 'all');
+    const from = others.filter((n) => wideOpen(pathBetween(net(n), me, ctx)));
     if (from.length) out.inbound = from;
   }
-  if (pathBetween(me, THE_ROUTER, ctx).level === 'all') out.router = [];
+  if (wideOpen(pathBetween(me, THE_ROUTER, ctx))) out.router = [];
   if (!g.internet && ['all', 'some'].includes(pathBetween(me, INTERNET, ctx).level)) out.internet = [];
   return out;
 }

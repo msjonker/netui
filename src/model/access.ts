@@ -1082,6 +1082,16 @@ const RANK: Record<Level, number> = { all: 4, some: 3, unknown: 2, none: 1, same
 /** How open a path is, for picking the most open of several: "all but a few" beats "a few". */
 const openness = (p: { level: Level; base?: 'allow' | 'block' }) => RANK[p.level] * 2 + (p.base === 'allow' ? 1 : 0);
 
+/**
+ * Open in all but a few things: a rule that closes one port (an ad blocker's
+ * on DNS over TLS, say) does not make a network that reaches another one
+ * "partly" allowed to. Not when what is closed is every port.
+ */
+export function wideOpen(p: Pick<Path, 'level' | 'base' | 'closed'>): boolean {
+  if (p.level === 'all') return true;
+  return p.level === 'some' && p.base === 'allow' && !p.closed.some((c) => !c.ports && !c.conditional && !c.family && ['tcp', 'udp'].every((x) => c.proto === 'all' || c.proto.split(' ').includes(x)));
+}
+
 function blank(level: Level, label: string, decided: Path['decided'], why: Why[] = []): Path {
   return { level, label, decided, openings: [], closed: [], forwards: [], why, unsure: [], risky: [] };
 }
@@ -1902,11 +1912,12 @@ export function isolationChecks(
   const reachOut = (targets: string[], id: string, title: string) => {
     if (!targets.length) return;
     const paths = targets.map((n) => ({ n, p: pathBetween(me, net(n), ctx) }));
-    const open = paths.filter((x) => x.p.level === 'all');
-    const partly = paths.filter((x) => x.p.level === 'some');
+    const open = paths.filter((x) => wideOpen(x.p));
+    const partly = paths.filter((x) => x.p.level === 'some' && !wideOpen(x.p));
     const unknown = paths.filter((x) => x.p.level === 'unknown');
     if (open.length) {
       const x = open[0]!;
+      const all = x.p.level === 'all' ? 'everything' : 'almost everything';
       const fixes = open.map((o) => blockFix(o.p, ctx, '')).filter((f): f is NonNullable<Check['fix']> => !!f);
       checks.push({
         id,
@@ -1914,9 +1925,9 @@ export function isolationChecks(
         title: `${name} can start connections to ${joinNames(open.map((o) => networkLabel(o.n)))}`,
         detail:
           fixes.length === open.length
-            ? `A device on ${name} that was taken over could reach everything there.`
-            : `A device on ${name} that was taken over could reach everything there. ${noFixText(x.p, name, networkLabel(x.n))}`,
-        expected: { should: 'Blocked', is: 'Everything' },
+            ? `A device on ${name} that was taken over could reach ${all} there.`
+            : `A device on ${name} that was taken over could reach ${all} there. ${noFixText(x.p, name, networkLabel(x.n))}`,
+        expected: { should: 'Blocked', is: x.p.label },
         fix:
           fixes.length === open.length
             ? { label: `Block ${name} → ${open.length === 1 ? networkLabel(x.n) : `${open.length} Networks`}`, ops: dedupe(fixes.flatMap((f) => f.ops)), disruptive: true }
@@ -1942,13 +1953,13 @@ export function isolationChecks(
   };
 
   const routerCheck = () => {
-    if (router.level === 'all') {
+    if (wideOpen(router)) {
       checks.push({
         id: 'router',
         status: 'warn',
         title: `${name} can open this router's settings page and SSH`,
-        detail: `${name} may use everything on the router. A device that was taken over could try to sign in to the router, and from there reach everything.`,
-        expected: { should: 'DNS, DHCP', is: 'Everything' },
+        detail: `${name} may use ${router.level === 'all' ? 'everything' : 'almost everything'} on the router. A device that was taken over could try to sign in to the router, and from there reach everything.`,
+        expected: { should: 'DNS, DHCP', is: router.label },
         fix: blockFix(router, ctx, 'Allow Only DNS and DHCP'),
         tab: 'policies',
       });

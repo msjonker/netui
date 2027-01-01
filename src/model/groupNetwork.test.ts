@@ -109,6 +109,26 @@ describe('a network taken for a group', () => {
     expect(plan(after).p.ops).toEqual([]);
   });
 
+  it('sees a network as open when a rule closes only a port or two', () => {
+    // Ad blocking on a real router: fw4 gets a rule for the LAN's zone that refuses DNS over TLS (port 853).
+    const extras = { rules: [{ source: 'adblock-fast', name: 'ubus:adblock-fast[*] rule 1', src: 'lan', dest: '*', proto: 'tcp udp', dest_port: '853', target: 'REJECT' }], redirects: [], other: [], files: [], tables: [] };
+    const ctx = { ...setup(intoLan), extras } as unknown as AccessContext;
+    expect(pathBetween(net('iot'), net('lan'), ctx).level).toBe('some');
+    expect(groupState('iot', ctx)).toMatchObject({ reachesYou: 'all', youReach: 'all' });
+    expect(groupGaps('iot', GROUPS.smart, ctx, 'lan').map((g) => g.kind)).toEqual(['networks', 'router']);
+    // The Access Map's checks say so too, instead of "can reach part of".
+    expect(warns('smart', ctx)).toContain('IoT can start connections to LAN');
+    const { after } = plan(ctx);
+    expect(level('iot', 'lan', after)).toBe('none');
+
+    // Every port closed is closed, whatever else a policy lets through.
+    const shut = setup((fw) => {
+      intoLan(fw);
+      add(fw, [['all', 'rule', { name: 'all ports', src: 'lan', dest: 'lan', proto: ['tcp', 'udp'], target: 'REJECT' }]]);
+    });
+    expect(groupGaps('iot', GROUPS.smart, shut, 'lan').map((g) => g.kind)).toEqual(['router']);
+  });
+
   it('never closes the router to the network this browser is on, or when it cannot tell', () => {
     const ctx = setup(intoLan);
     for (const [ui, locked] of [['iot', 'here'], [undefined, 'unknown']] as const) {
