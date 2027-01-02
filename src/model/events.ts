@@ -483,37 +483,32 @@ export function mergeLog(prev: LogEntry[], fresh: LogEntry[], cap = 2000): LogEn
 
 // ---------------------------------------------------------------------------
 // Time. The router may have no NTP (no WAN): its clock can be off by a year.
-// Kernel lines tie the clock to uptime, which system.info reports exactly.
 
 const SKEW_IGNORE_MS = 120_000;
 
 /**
- * Milliseconds to add to a log `time` to get this browser's clock. `info` is
- * system.info as sampled at `sampledAt` (browser ms).
+ * Milliseconds to add to a log `time` to get this browser's clock.
+ * `clock` is the router's Unix time in seconds (luci getUnixtime) as sampled
+ * at `clockAt` (browser ms); `info` is system.info as sampled at `infoAt`,
+ * the fallback where the router cannot tell its Unix time.
+ *
+ * Not from kernel lines (log time minus their uptime): on a quiet router the
+ * newest ones are boot lines, logged before NTP set the clock, and OpenWrt
+ * starts the clock from the newest file in /etc, hours off (forum, 0.8.1:
+ * "off by 11 hours (no time sync yet)" on a router with the right time).
  */
 export function clockSkew(
-  entries: LogEntry[],
-  info: { uptime: number; localtime: number } | undefined,
-  sampledAt: number,
+  clock: { seconds: number; at: number } | undefined,
+  info: { localtime: number; at: number } | undefined,
 ): number {
-  if (!info || !sampledAt) return 0;
-  let skew: number | undefined;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]!;
-    if (e.source !== 0) continue;
-    const { uptime } = splitLine(e);
-    if (uptime === undefined) continue;
-    // Boot time by the router's clock, then "now" by the router's clock.
-    const routerNow = e.time - uptime * 1000 + info.uptime * 1000;
-    skew = sampledAt - routerNow;
-    break;
-  }
-  if (skew === undefined) {
+  let skew: number;
+  if (clock && clock.at) skew = clock.at - clock.seconds * 1000;
+  else if (info && info.at) {
     // localtime includes the router's time zone offset, so only a gap larger
     // than any zone offset says the clock itself is wrong.
-    skew = sampledAt - info.localtime * 1000;
+    skew = info.at - info.localtime * 1000;
     if (Math.abs(skew) < 15 * 3600_000) return 0;
-  }
+  } else return 0;
   return Math.abs(skew) < SKEW_IGNORE_MS ? 0 : skew;
 }
 

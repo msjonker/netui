@@ -278,26 +278,23 @@ describe('mergeLog', () => {
 });
 
 describe('clockSkew', () => {
-  // The recorded router's clock said Oct 2025 while the real date was later.
-  const info = { uptime: 1000, localtime: 1760313790 };
-  const kernelLine = real.log.find((e) => e.id === 1027)!; // [  944.808999]
+  const now = 1_767_300_000_000;
 
-  it('derives the router clock from a kernel line and uptime', () => {
-    const routerNow = kernelLine.time - 944.808999 * 1000 + 1000 * 1000;
-    const browserNow = routerNow + 365 * 86400_000;
-    expect(clockSkew(real.log, info, browserNow)).toBeCloseTo(365 * 86400_000, -1);
+  it('compares the router clock with this browser', () => {
+    const clock = { seconds: now / 1000 - 365 * 86400, at: now };
+    expect(clockSkew(clock, undefined)).toBe(365 * 86400_000);
+    expect(clockSkew({ seconds: now / 1000 + 3 * 3600, at: now }, undefined)).toBe(-3 * 3600_000);
   });
 
   it('ignores small differences', () => {
-    const routerNow = kernelLine.time - 944.808999 * 1000 + 1000 * 1000;
-    expect(clockSkew(real.log, info, routerNow + 30_000)).toBe(0);
+    expect(clockSkew({ seconds: now / 1000 - 30, at: now }, undefined)).toBe(0);
   });
 
   it('falls back to localtime, ignoring time zone sized gaps', () => {
-    const noKernel = real.log.filter((e) => e.source !== 0);
-    expect(clockSkew(noKernel, info, info.localtime * 1000 + 2 * 3600_000)).toBe(0);
-    expect(clockSkew(noKernel, info, info.localtime * 1000 + 40 * 86400_000)).toBe(40 * 86400_000);
-    expect(clockSkew(noKernel, undefined, 5)).toBe(0);
+    const localtime = 1760313790;
+    expect(clockSkew(undefined, { localtime, at: localtime * 1000 + 11 * 3600_000 })).toBe(0);
+    expect(clockSkew(undefined, { localtime, at: localtime * 1000 + 40 * 86400_000 })).toBe(40 * 86400_000);
+    expect(clockSkew(undefined, undefined)).toBe(0);
   });
 });
 

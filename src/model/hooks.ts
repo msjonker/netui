@@ -214,13 +214,14 @@ export function useClients() {
 // Events (system log), with names resolved from the merged client list.
 // (Imports kept with this section so parallel edits to the header don't collide.)
 
-import { useLog, useSystemInfo } from '../api/queries';
+import { useLocaltime, useLog, useSystemInfo } from '../api/queries';
 import { clockSkew, parseEvents, wifiIfnames } from './events';
 import { wanNetworks } from './network';
 
 export function useEvents(refetchInterval?: number | false) {
   const log = useLog(refetchInterval);
   const info = useSystemInfo();
+  const clock = useLocaltime();
   const { clients, wifi, firewall } = useClients();
   const { live } = useWifiModel({ assoc: true });
   const { sw } = useSwitch();
@@ -236,10 +237,14 @@ export function useEvents(refetchInterval?: number | false) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [log.data, clients, wifi, firewall.data, sw, JSON.stringify(live.devices)],
   );
-  // Recomputed per system.info poll; stable between them.
+  // Recomputed per clock poll; stable between them.
   const skew = useMemo(
-    () => clockSkew(log.data ?? [], info.data, info.dataUpdatedAt),
-    [log.data, info.data, info.dataUpdatedAt],
+    () =>
+      clockSkew(
+        clock.data !== undefined ? { seconds: clock.data, at: clock.dataUpdatedAt } : undefined,
+        info.data ? { localtime: info.data.localtime, at: info.dataUpdatedAt } : undefined,
+      ),
+    [clock.data, clock.dataUpdatedAt, info.data, info.dataUpdatedAt],
   );
   return { events, skew, log };
 }

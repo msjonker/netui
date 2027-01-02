@@ -65,4 +65,21 @@ describe('System Log', () => {
     expect(within(raw).getAllByText(/entered blocking state/).length).toBeGreaterThan(0);
     expect(within(raw).getAllByText('kern.info').length).toBeGreaterThan(0);
   });
+
+  it('says when the router clock is off, and corrects the times', async () => {
+    // The recorded clock (luci getLocaltime) says October 2025.
+    const main = await openLogs();
+    expect(await within(main).findByText(/The router's clock is off by/)).toBeTruthy();
+  });
+
+  it('trusts a router clock that is right, whatever its boot lines say', async () => {
+    // Forum, 0.8.1: the recorded kernel lines were stamped before NTP set the
+    // clock; with the clock right now, the page said "off by 11 hours".
+    router.overrides.push((c) =>
+      c.object === 'luci' && c.method === 'getLocaltime' ? { result: Math.floor(Date.now() / 1000) } : undefined,
+    );
+    const main = await openLogs();
+    await waitFor(() => expect(router.calls.some((c) => c.method === 'getLocaltime')).toBe(true));
+    expect(within(main).queryByText(/clock is off/)).toBeNull();
+  });
 });
